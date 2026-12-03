@@ -18,6 +18,7 @@ import {
   NOTES_ROUTING_RULE,
   notesIndexLimit,
   notesInjectLimit,
+  onCompaction as compactionHook,
   onContext as runtimeHook,
   pinnedForSession,
   renderNotesBlock,
@@ -267,8 +268,14 @@ function harness(directory: string) {
     await runtimeHook(ctx, runtime, event);
     return event.system;
   };
+  const compact = async (sessionID = "ses_a") => {
+    const event = { sessionID, system: [] as SystemPart[] };
+    await compactionHook(ctx, runtime, event);
+    return event.system;
+  };
   return {
     call,
+    compact,
     runtime,
     moveTo: (next: string) => {
       info = { location: { directory: next } };
@@ -417,6 +424,59 @@ describe("onContext", () => {
     await call();
     const event = await call();
     expect(event.system[0]!.text).toBe("block");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Compaction prefix contract                                          */
+/* ------------------------------------------------------------------ */
+
+// The provider caches the request prefix. The compaction request is built with
+// the same system as the agent loop, so this layer must append the SAME bytes,
+// in the SAME order, on both hooks — otherwise the head diverges and the whole
+// conversation is re-prefilled.
+describe("onCompaction (prefix contract)", () => {
+  test("emits exactly the same system as onContext for the same session/state", async () => {
+    const { call, compact } = harness("/work/a");
+    const contextSystem = await call("ses_c");
+    expect(await compact("ses_c")).toEqual(contextSystem);
+  });
+
+  test("uses the cached render, never re-renders, so the bytes match the warm request", async () => {
+    let current = "block-v1";
+    const runtime = createRuntime(async () => current);
+    const ctx = {
+      session: { get: async () => ({ location: { directory: "/work/c" } }) },
+    } as unknown as PluginContext;
+    const warm = { sessionID: "ses_d", system: [] as SystemPart[] };
+    await runtimeHook(ctx, runtime, warm);
+    current = "block-v2"; // a note changed after the warm request
+    const compacted = { sessionID: "ses_d", system: [] as SystemPart[] };
+    await compactionHook(ctx, runtime, compacted);
+    expect(compacted.system).toEqual(warm.system);
+  });
+
+  test("builds the block when there is no cached render", async () => {
+    const { compact } = harness("/work/b");
+    const system = await compact("ses_fresh");
+    expect(system.length).toBe(2);
+    expect(system[0]!.text).toContain("/work/b");
+    expect(system.at(-1)!.text).toBe(NOTES_ROUTING_RULE);
+  });
+
+  test("never throws and still pushes the rule when the session lookup fails", async () => {
+    const runtime = createRuntime(async () => undefined);
+    const ctx = {
+      session: {
+        get: async () => {
+          throw new Error("no session");
+        },
+      },
+    } as unknown as PluginContext;
+    const event = { sessionID: "ses_err", system: [] as SystemPart[] };
+    await compactionHook(ctx, runtime, event);
+    expect(event.system.length).toBe(1);
+    expect(event.system[0]!.text).toBe(NOTES_ROUTING_RULE);
   });
 });
 

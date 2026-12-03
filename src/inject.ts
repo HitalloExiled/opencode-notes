@@ -418,3 +418,33 @@ export async function onContext(
   // The rule is constant and re-pushed verbatim on every request.
   event.system.push({ type: "text", text: NOTES_ROUTING_RULE });
 }
+
+/**
+ * Compaction variant of {@link onContext}: the compaction request is built with
+ * the SAME system and tools as the agent loop, so this layer must append the
+ * exact same bytes (cached block, then the constant rule) or the head diverges
+ * and the whole conversation is re-prefilled from scratch. No side effects:
+ * the block is taken from the cache (never re-rendered), and no notice is sent.
+ */
+export async function onCompaction(
+  ctx: PluginContext,
+  runtime: Runtime,
+  event: { sessionID: string; system: SystemPart[] },
+): Promise<void> {
+  try {
+    let state = runtime.sessions.get(event.sessionID);
+    if (!state) {
+      // No cached render (fresh process, or a compaction before the first
+      // agent-loop request): build it exactly as onContext would.
+      const directory = await sessionDirectory(ctx, event.sessionID);
+      state = { directory, block: await runtime.load(directory).catch(() => undefined), pinned: undefined };
+      runtime.sessions.set(event.sessionID, state);
+    }
+    if (state.block) event.system.push({ type: "text", text: state.block });
+  } catch (error) {
+    console.error(
+      `[notes] compaction injection failed for ${event.sessionID}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  event.system.push({ type: "text", text: NOTES_ROUTING_RULE });
+}

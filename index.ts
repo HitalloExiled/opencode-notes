@@ -30,7 +30,7 @@ import {
   update,
   view,
 } from "./notes.js";
-import { buildPinnedInfo, createRuntime, onContext } from "./src/inject.js";
+import { buildPinnedInfo, createRuntime, onCompaction, onContext } from "./src/inject.js";
 import { registerCommands } from "./commands.js";
 
 export default Plugin.define({
@@ -78,10 +78,17 @@ export default Plugin.define({
     // The notes layer injects its own context block + routing rule; it never
     // depends on, and is never read by, the memory plugin.
     const contextHook = await ctx.session.hook("context", (event) => onContext(ctx, runtime, event));
+    // The compaction request is built with the same system as the agent loop.
+    // Push the same cached block + rule there too, or the head diverges and the
+    // provider re-prefills the whole conversation.
+    const compactionHook = await ctx.session.hook("compaction", (event) =>
+      onCompaction(ctx, runtime, event),
+    );
     const commands = await registerCommands(ctx);
 
     return async () => {
       await commands.dispose().catch(() => undefined);
+      await compactionHook.dispose().catch(() => undefined);
       await contextHook.dispose().catch(() => undefined);
       await registration.dispose().catch(() => undefined);
     };
