@@ -226,9 +226,15 @@ open the DB from the renderer.
 `plugins/notes` is a **git submodule** (its own repo, `opencode-notes`); the
 parent `opencode-tools` tracks the pointer.
 
-1. Commit + push the **submodule first** (`plugins/notes`, origin
+Never commit on `main`: `git switch -c <type>/<slug>` from an up-to-date `main`,
+commit on the branch, and merge only after the user approves (`git merge
+--no-ff`). Delete the branch once merged (local and `origin`) — no dead branches.
+
+1. Commit on the **submodule** branch first (`plugins/notes`, origin
    `opencode-notes`).
-2. Then `git add plugins/notes`, commit + push the **parent** pointer bump.
+2. On approval, merge/push `main` here, delete the branch; then bump the pointer
+   on a **parent** branch (`git add plugins/notes`), re-pointing at this repo's
+   new `main` tip, and merge/push the parent last.
 
 Stable milestones are tagged as `v0.*.*` (annotated, pushed to `opencode-notes`):
 `v0.1.0` first GUI, `v0.2.0` scope model (schema v8), `v0.3.0` multi-project
@@ -254,4 +260,5 @@ real one.
 3. `bun run gui:build` if you touched the GUI.
 4. Confirm a clean reload in the opencode log.
 5. Run `bun test plugins/notes/test` from the parent if logic/DB changed.
-6. Commit + push the submodule, then bump + push the parent pointer.
+6. Commit on a submodule branch, bump the pointer on a parent branch; merge both
+   only after the user approves, deleting each branch.
