@@ -74,6 +74,8 @@ registrar notas.
    agente saber o que existe sem carregar os corpos. Junto vai a
    `NOTES_ROUTING_RULE`, a regra de roteamento **desta** camada. O bloco é
    renderizado uma vez por sessão e reenviado byte a byte (cache de prefixo);
+   o hook `compaction` reenvia o mesmo bloco em cache + a regra, para o request
+   de compactação reaproveitar o prefixo em vez de re-prefilar tudo;
    quando uma nota fixada entra ou sai do conjunto injetado da sessão (pin,
    unpin, retirada ou mudança de escopo), o bloco é re-renderizado e o agente
    recebe uma mensagem sintética avisando da mudança. O plugin `memory` não lê
