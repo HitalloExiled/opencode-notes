@@ -205,6 +205,19 @@ bun run typecheck:gui && bun run gui:build
 grep -iE "loading plugin.*notes|level=(ERROR|WARN)" ~/.local/share/opencode/log/opencode.log | tail
 ```
 
+## Validating in the desktop
+
+The desktop + devtools is an acceptance and timing tool, not a
+logic-verification tool. The full procedure and the when-worth-it rule live in
+the parent repo (`README.md` § "Subir o OpenCode desktop para validar UI";
+`AGENTS.md` § "Validating plugin UI in the OpenCode desktop"). Worth the setup
+when the change is temporal/live or touches the plugin ↔ app-shell integration
+(panel registration, palette, slots, pills); for notes CRUD, injection and
+compaction contract logic the test suite proves the behavior faster. Remember:
+panels open from the command palette (`Ctrl+K`) or the side-region "+", never
+from the session "More options" menu, and synthetic CDP key events do not fire
+the app keymap.
+
 ## GUI context API (cheatsheet for `src/gui/view.tsx`)
 
 `usePlugin()` returns `ctx`; `ctx.main(NotesApi)` is the IPC client to the
