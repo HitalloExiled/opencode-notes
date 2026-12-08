@@ -154,18 +154,16 @@ function NotesModal(props: { onClose: () => void }) {
         onKeyDown={trapTab}
       >
         <div class="notes-modal-head">
-          <h2 class="notes-modal-title">{t("modal.title")}</h2>
-          {/* Canonical selector spot: overlay head, left of the close button
-              (right side) — the same place the plans overlay keeps it. */}
-          <div class="notes-modal-head-actions">
-            <ServerSelect
-              label={t("serverSelect.label")}
-              selection={selection}
-              fallback={t("server.fallback")}
-              class="notes-server-select"
-            />
-            <ctx.ui.IconButton icon="close" label={t("modal.close")} onClick={() => props.onClose()} />
-          </div>
+          {/* Canonical selector spot: overlay head left, close right — the
+              same layout the plans overlay uses. No visible title; the modal
+              keeps its accessible name via aria-label. */}
+          <ServerSelect
+            label={t("serverSelect.label")}
+            selection={selection}
+            fallback={t("server.fallback")}
+            class="notes-server-select"
+          />
+          <ctx.ui.IconButton icon="close" label={t("modal.close")} onClick={() => props.onClose()} />
         </div>
         <div class="notes-modal-body">
           <NotesBody visible={() => true} mode="modal" server={selection.server} />

@@ -37,19 +37,6 @@
   border-bottom: 1px solid var(--v2-border-border-muted);
 }
 
-.notes-modal-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.notes-modal-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--v2-text-text-base);
-}
-
 .notes-modal-body {
   flex: 1;
   min-height: 0;
