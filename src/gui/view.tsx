@@ -1019,7 +1019,11 @@ export function NotesBody(props: {
           {t("notesTitle")}
         </h2>
         <span class="notes-count">{t("notesCount", count())}</span>
-        <ServerChip identity={serverIdentity()} class="notes-server-chip" fallback={t("server.fallback")} />
+        {/* Panel-only: the global overlay shows its origin through the
+            head's ServerSelect; a chip here would repeat it. */}
+        <Show when={!modal()}>
+          <ServerChip identity={serverIdentity()} class="notes-server-chip" fallback={t("server.fallback")} />
+        </Show>
         <span class="notes-spacer" />
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
