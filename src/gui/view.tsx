@@ -286,12 +286,23 @@ export function NotesBody(props: {
   })
 
   /* ---------- loading ---------- */
+  // Single origin: the list belongs to the bound server. When the selection
+  // changes or a fetch fails, the previous server's notes must not stay on
+  // screen next to the new origin's error banner.
+  let lastServer: unknown = undefined
   const loadNotes = async () => {
     const q = query().trim()
     const scope = scopeFilter()
     const tag = tagFilter()
     setLoading(true)
     setError("")
+    const server = props.server()
+    if (server !== lastServer) {
+      lastServer = server
+      setAllNotes([])
+      setResNotes([])
+      setDetail(null)
+    }
     try {
       const all = (await api.list({ all: true, limit: 5000 })) as unknown as Note[]
       setAllNotes(all)
@@ -314,6 +325,9 @@ export function NotesBody(props: {
       setResNotes(res)
     } catch (e) {
       setError(rpcErrorMessage(e))
+      setAllNotes([])
+      setResNotes([])
+      setDetail(null)
     } finally {
       setLoading(false)
     }
