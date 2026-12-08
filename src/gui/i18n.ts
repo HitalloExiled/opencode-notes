@@ -5,6 +5,7 @@ import { createI18n, interpolate, supportedLocale } from "opencode-shared/gui";
 const EN = {
   notesTitle: "Notes",
   notesCount: "{0} notes",
+  "server.desktop": "desktop",
   newNote: "New note",
   searchLabel: "Search notes",
   searchPlaceholder: "Search memory…",
@@ -124,6 +125,7 @@ const EN = {
 
 const PT: Record<keyof typeof EN, string> = {
   notesTitle: "Notas",
+  "server.desktop": "desktop",
   notesCount: "{0} notas",
   newNote: "Nova nota",
   searchLabel: "Buscar notas",

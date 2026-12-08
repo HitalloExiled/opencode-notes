@@ -26,6 +26,7 @@ import {
   restore,
   retract,
   search,
+  setDoctorAppVersion,
   unpin,
   update,
   view,
@@ -36,6 +37,8 @@ import { registerCommands } from "./commands.js";
 export default Plugin.define({
   id: "notes",
   async setup(ctx) {
+    // Label the server `notes.doctor` reports (which process answers the tool).
+    setDoctorAppVersion(ctx.app.version);
     // `pinned` + `notify` let the context hook notice when a pin/unpin changes
     // what this session injects and tell the agent about it. The synthetic
     // message mirrors the plans plugin: `resume: false` never wakes an idle

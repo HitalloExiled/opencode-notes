@@ -16,10 +16,10 @@
 import { createEffect, createMemo, createSignal } from "solid-js"
 import { For, Show } from "solid-js"
 import { usePanel, usePlugin } from "@opencode/plugin/gui"
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow } from "opencode-shared/gui"
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, useServerIdentity } from "opencode-shared/gui"
 import { scopeChipLabel, useT } from "./i18n"
 import { NotesApi } from "./contract"
-import type { Note, NoteDetail, NoteResult, Revision } from "./contract"
+import type { Note, NoteDetail, NoteResult, Revision, Status } from "./contract"
 import {
   applyFilters,
   noteMatchesScope,
@@ -126,6 +126,24 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
     if (opt === "project") return t("scopeProject")
     return opt.split("/").pop() ?? opt
   }
+
+  // Server identity chips. Notes data is served by the desktop main process
+  // (IPC), not by a server: one chip shows that origin (desktop + the notes.db
+  // path), and when a session is routed a second chip shows that session's
+  // server — making the tools/GUI divergence visible instead of hiding it.
+  const [status, setStatus] = createSignal<Status | undefined>(undefined)
+  createEffect(() => {
+    void api
+      .status()
+      .then((value) => setStatus(value))
+      .catch(() => undefined)
+  })
+  const dataIdentity = createMemo(() => {
+    const value = status()
+    if (!value) return undefined
+    return { name: t("server.desktop"), dbPath: value.dbPath }
+  })
+  const routedServer = useServerIdentity(() => ctx.sessions.current()?.server, () => undefined)
 
   /* ---------- state ---------- */
   const [query, setQuery] = createSignal("")
@@ -941,6 +959,10 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
           {t("notesTitle")}
         </h2>
         <span class="notes-count">{t("notesCount", count())}</span>
+        <ServerChip identity={dataIdentity()} class="notes-server-chip" />
+        <Show when={ctx.sessions.current()}>
+          <ServerChip identity={routedServer()} class="notes-server-chip" />
+        </Show>
         <span class="notes-spacer" />
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
