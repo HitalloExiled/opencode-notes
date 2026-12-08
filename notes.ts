@@ -490,6 +490,13 @@ export const view = {
 const doctorInput = z.object({});
 type DoctorArgs = z.infer<typeof doctorInput>;
 
+// The tools are static objects without a `ctx`, so the app version is captured
+// once in `setup` and read by `doctor` to label the server it runs on.
+let doctorAppVersion: string | undefined;
+export function setDoctorAppVersion(version: string | undefined): void {
+  doctorAppVersion = version;
+}
+
 export const doctor = {
   name: "doctor",
   description:
@@ -497,7 +504,7 @@ export const doctor = {
   input: doctorInput,
   async execute(_args: DoctorArgs): Promise<ToolResult> {
     const store = await requireStore();
-    return { content: renderDoctor(doctorInfo(store)), metadata: { exit: 0 } };
+    return { content: renderDoctor(doctorInfo(store, doctorAppVersion)), metadata: { exit: 0 } };
   },
 };
 

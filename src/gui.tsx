@@ -1,19 +1,17 @@
 /**
  * Notes GUI — the `./gui-experimental` entry.
  *
- * `main` runs in the desktop main process (Electron): it serves the IPC over
- * the notes DB. `setup` runs in the renderer: it registers
- * the "Notes" side-panel tab, the command palette / keybind entry and the
- * "+ / New tab" menu entry.
+ * `setup` runs in the renderer: it registers the "Notes" side-panel tab, the
+ * command palette / keybind entry and the "+ / New tab" menu entry. The data
+ * goes over the server's `NotesRpc` (panel binds to the routed session's
+ * server, the overlay to the selected server); there is no desktop-main IPC.
  */
 
 import { Plugin } from "@opencode/plugin/gui"
-import { main } from "./gui/main"
 import { setup } from "./gui/setup"
 
 const definition = Plugin.define({
   stores: {},
-  main,
   setup,
 })
 

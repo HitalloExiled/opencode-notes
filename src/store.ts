@@ -15,7 +15,7 @@
  */
 
 import { mkdirSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { homedir, hostname } from "node:os"
 import { join } from "node:path"
 
 /* ------------------------------------------------------------------ */
@@ -494,6 +494,18 @@ async function openStore(): Promise<{ store: Store | null; reason: string }> {
 export function getStore(): Promise<{ store: Store | null; reason: string }> {
   if (storePromise === null) storePromise = openStore()
   return storePromise
+}
+
+/**
+ * Opens a store at an explicit path, bypassing the `$NOTES_DB` cache. Used by
+ * tests that need an isolated database independent of the process-wide store.
+ */
+export async function openStoreAt(path: string): Promise<Store> {
+  const parent = path.slice(0, path.lastIndexOf("/"))
+  if (parent) mkdirSync(parent, { recursive: true })
+  const db = await nativeDb(path)
+  initSchema(db)
+  return { db, fts: hasFts(db), driver: "native" }
 }
 
 export async function requireStore(): Promise<Store> {
@@ -1154,6 +1166,13 @@ export function renderHistory(history: History, limit?: number): string {
   return out.join("\n")
 }
 
+export type DoctorServer = {
+  pid: number
+  hostname: string
+  appVersion?: string | undefined
+  dbPath: string
+}
+
 export type DoctorInfo = {
   runtime: string
   driver: "native"
@@ -1170,9 +1189,11 @@ export type DoctorInfo = {
   retracted: number
   revisions: number
   revisedNotes: number
+  /** Which server process this is; lets `notes.doctor` show its identity. */
+  server: DoctorServer
 }
 
-export function doctorInfo(store: Store): DoctorInfo {
+export function doctorInfo(store: Store, appVersion?: string): DoctorInfo {
   const { db, fts, driver } = store
   const one = (sql: string): number => {
     const row = db.prepare(sql).get() as Record<string, unknown> | undefined
@@ -1216,12 +1237,19 @@ export function doctorInfo(store: Store): DoctorInfo {
     retracted: Number(flags?.r ?? 0),
     revisions: Number(rev?.c ?? 0),
     revisedNotes: Number(rev?.n ?? 0),
+    server: {
+      pid: process.pid,
+      hostname: hostname(),
+      ...(appVersion ? { appVersion } : {}),
+      dbPath: notesDbPath(),
+    },
   }
 }
 
 export function renderDoctor(info: DoctorInfo): string {
   const out = ["🩺 notes — diagnostico", RULE]
   out.push(`runtime     : ${info.runtime}`)
+  out.push(`server      : pid ${info.server.pid}@${info.server.hostname}${info.server.appVersion ? ` (opencode ${info.server.appVersion})` : ""}`)
   out.push("sqlite      : nativo (node:sqlite)")
   out.push(`db          : ${info.dbPath}`)
   out.push(

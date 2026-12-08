@@ -16,7 +16,8 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { usePlugin } from "@opencode/plugin/gui"
 import type { Context } from "@opencode/plugin/gui"
-import { NotesApi } from "./contract"
+import { ServerSelect, useServerSelection } from "opencode-shared/gui"
+import { NotesRpc } from "./contract"
 import { useT } from "./i18n"
 import { NotesBody } from "./view"
 import launcherCss from "./launcher.scss?inline"
@@ -41,9 +42,13 @@ const close = (): void => {
  */
 export function startNotesCount(ctx: Context): () => void {
   const refresh = () => {
-    const api = ctx.main(NotesApi)
-    void api
-      .count()
+    // The pill sits in a session header: its count is that session's server's
+    // notes.db, read over NotesRpc.
+    const server = ctx.sessions.current()?.server
+    if (!server) return
+    void server
+      .client.rpc(NotesRpc)
+      .count({})
       .then((total) => setCount(total))
       .catch(() => undefined)
   }
@@ -84,6 +89,8 @@ export function NotesPill(props: { active: boolean }) {
 function NotesModal(props: { onClose: () => void }) {
   const ctx = usePlugin()
   const t = useT()
+  // Global surface: the server selector picks which server's notes.db loads.
+  const selection = useServerSelection("notes")
   let panel: HTMLDivElement | undefined
   let previous: Element | null = null
 
@@ -147,11 +154,19 @@ function NotesModal(props: { onClose: () => void }) {
         onKeyDown={trapTab}
       >
         <div class="notes-modal-head">
-          <h2 class="notes-modal-title">{t("modal.title")}</h2>
+          {/* Canonical selector spot: overlay head left, close right — the
+              same layout the plans overlay uses. No visible title; the modal
+              keeps its accessible name via aria-label. */}
+          <ServerSelect
+            label={t("serverSelect.label")}
+            selection={selection}
+            fallback={t("server.fallback")}
+            class="notes-server-select"
+          />
           <ctx.ui.IconButton icon="close" label={t("modal.close")} onClick={() => props.onClose()} />
         </div>
         <div class="notes-modal-body">
-          <NotesBody visible={() => true} mode="modal" />
+          <NotesBody visible={() => true} mode="modal" server={selection.server} />
         </div>
       </div>
     </div>

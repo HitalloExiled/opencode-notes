@@ -7,19 +7,37 @@
  * localized (pt-br or en-us, following the Opencode locale; en-us is the fallback).
  * Code stays in English.
  *
- * Data: reads notes over the GUI IPC (`ctx.main(NotesApi)`), full CRUD —
- * add / edit / confirm / dispute / retract / pin / unpin / restore —
- * FTS search with LIKE fallback, pinned notes grouped at the top, and
- * revision history.
+ * Data: reads and writes over the server's `NotesRpc` — the panel binds to the
+ * routed session's server, the global overlay to the selected server — full
+ * CRUD (add / edit / confirm / dispute / retract / pin / unpin / restore),
+ * FTS search with LIKE fallback, pinned notes grouped at the top, and revision
+ * history. A screen shows data from ONE origin (host server), never the
+ * desktop main DB.
  */
 
 import { createEffect, createMemo, createSignal } from "solid-js"
 import { For, Show } from "solid-js"
+import type { Accessor } from "solid-js"
 import { usePanel, usePlugin } from "@opencode/plugin/gui"
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow } from "opencode-shared/gui"
+import type { ServerRef } from "@opencode/plugin/gui"
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, rpcErrorMessage } from "opencode-shared/gui"
 import { scopeChipLabel, useT } from "./i18n"
-import { NotesApi } from "./contract"
-import type { Note, NoteDetail, NoteResult, Revision } from "./contract"
+import { NotesRpc } from "./contract"
+import type {
+  AddInput,
+  DeleteInput,
+  DisputeInput,
+  ListOptions,
+  Note,
+  NoteDetail,
+  NoteResult,
+  RestoreInput,
+  RetractInput,
+  Revision,
+  SearchInput,
+  Status,
+  UpdateInput,
+} from "./contract"
 import {
   applyFilters,
   noteMatchesScope,
@@ -87,7 +105,9 @@ const [renderMode, setRenderMode] = createSignal<"markdown" | "raw">("markdown")
 
 export function NotesView() {
   const panel = usePanel()
-  return <NotesBody visible={() => panel.visible()} mode="panel" />
+  const ctx = usePlugin()
+  // The panel binds to the routed session's server: its notes.db is the origin.
+  return <NotesBody visible={() => panel.visible()} mode="panel" server={() => ctx.sessions.current()?.server} />
 }
 
 /**
@@ -98,9 +118,13 @@ export function NotesView() {
  * affordances are the "current project" toggle and attaching a note to the
  * composer — a global list must not push into a session the user did not open.
  */
-export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "modal" }) {
+export function NotesBody(props: {
+  visible: () => boolean
+  mode?: "panel" | "modal"
+  /** Data origin: the server whose notes.db this surface reads and writes. */
+  server: Accessor<ServerRef | undefined>
+}) {
   const ctx = usePlugin()
-  const api = ctx.main(NotesApi)
   const modal = () => props.mode === "modal"
   // Localized strings for the active Opencode locale (pt-br or en-us,
   // everything else falls back to en-us).
@@ -125,6 +149,32 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
     if (opt === "machine") return t("scopeMachine")
     if (opt === "project") return t("scopeProject")
     return opt.split("/").pop() ?? opt
+  }
+
+  // Single origin: every read/write goes to the bound server's notes.db over
+  // NotesRpc; without a bound server the calls fail into the error banner.
+  const client = () => {
+    const value = props.server()
+    if (!value) throw new Error(t("server.missing"))
+    return value.client.rpc(NotesRpc)
+  }
+  const api = {
+    status: (): Promise<Status> => client().status({}),
+    count: (): Promise<number> => client().count({}),
+    whoami: (): Promise<string> => client().whoami({}),
+    list: (opts: ListOptions): Promise<Note[]> => client().list(opts) as Promise<Note[]>,
+    view: (id: number): Promise<Note | undefined> => client().view(id) as Promise<Note | undefined>,
+    detail: (id: number): Promise<NoteDetail | undefined> => client().detail(id) as Promise<NoteDetail | undefined>,
+    search: (input: SearchInput): Promise<Note[]> => client().search(input) as Promise<Note[]>,
+    add: (input: AddInput): Promise<NoteResult> => client().add(input),
+    update: (input: UpdateInput): Promise<NoteResult> => client().update(input),
+    confirm: (id: number): Promise<NoteResult> => client().confirm(id),
+    dispute: (input: DisputeInput): Promise<NoteResult> => client().dispute(input),
+    retract: (input: RetractInput): Promise<NoteResult> => client().retract(input),
+    pin: (id: number): Promise<NoteResult> => client().pin(id),
+    unpin: (id: number): Promise<NoteResult> => client().unpin(id),
+    restore: (input: RestoreInput): Promise<NoteResult> => client().restore(input),
+    delete: (input: DeleteInput): Promise<NoteResult> => client().delete(input),
   }
 
   /* ---------- state ---------- */
@@ -220,12 +270,23 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
   })
 
   /* ---------- loading ---------- */
+  // Single origin: the list belongs to the bound server. When the selection
+  // changes or a fetch fails, the previous server's notes must not stay on
+  // screen next to the new origin's error banner.
+  let lastServer: unknown = undefined
   const loadNotes = async () => {
     const q = query().trim()
     const scope = scopeFilter()
     const tag = tagFilter()
     setLoading(true)
     setError("")
+    const server = props.server()
+    if (server !== lastServer) {
+      lastServer = server
+      setAllNotes([])
+      setResNotes([])
+      setDetail(null)
+    }
     try {
       const all = (await api.list({ all: true, limit: 5000 })) as unknown as Note[]
       setAllNotes(all)
@@ -247,7 +308,10 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
         : all
       setResNotes(res)
     } catch (e) {
-      setError(String(e))
+      setError(rpcErrorMessage(e))
+      setAllNotes([])
+      setResNotes([])
+      setDetail(null)
     } finally {
       setLoading(false)
     }
@@ -381,7 +445,7 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
       await reloadSelected(selectedId())
       ctx.toast.show({ title: done, variant: "success" })
     } catch (e) {
-      const message = String(e)
+      const message = rpcErrorMessage(e)
       await loadNotes()
       setError(message)
       ctx.toast.show({ title: done, description: message, variant: "error" })
@@ -428,7 +492,7 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
         setError(res.error ?? t("form.saveError"))
       }
     } catch (e) {
-      setError(String(e))
+      setError(rpcErrorMessage(e))
     } finally {
       setSaving(false)
       void loadNotes()

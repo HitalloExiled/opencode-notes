@@ -26,16 +26,21 @@ import {
   restore,
   retract,
   search,
+  setDoctorAppVersion,
   unpin,
   update,
   view,
 } from "./notes.js";
 import { buildPinnedInfo, createRuntime, onCompaction, onContext } from "./src/inject.js";
 import { registerCommands } from "./commands.js";
+import { NotesRpc } from "./src/gui/contract.js";
+import { createNotesRpcHandlers } from "./src/rpc.js";
 
 export default Plugin.define({
   id: "notes",
   async setup(ctx) {
+    // Label the server `notes.doctor` reports (which process answers the tool).
+    setDoctorAppVersion(ctx.app.version);
     // `pinned` + `notify` let the context hook notice when a pin/unpin changes
     // what this session injects and tell the agent about it. The synthetic
     // message mirrors the plans plugin: `resume: false` never wakes an idle
@@ -85,8 +90,12 @@ export default Plugin.define({
       onCompaction(ctx, runtime, event),
     );
     const commands = await registerCommands(ctx);
+    // The GUI data layer over RPC: any window reads/writes the notes.db of the
+    // server its session is routed to (status also reports the server block).
+    const rpcRegistration = await ctx.rpc.register(NotesRpc, createNotesRpcHandlers(ctx));
 
     return async () => {
+      await rpcRegistration.dispose().catch(() => undefined);
       await commands.dispose().catch(() => undefined);
       await compactionHook.dispose().catch(() => undefined);
       await contextHook.dispose().catch(() => undefined);
