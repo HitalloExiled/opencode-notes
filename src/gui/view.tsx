@@ -20,7 +20,7 @@ import { For, Show } from "solid-js"
 import type { Accessor } from "solid-js"
 import { usePanel, usePlugin } from "@opencode/plugin/gui"
 import type { ServerRef } from "@opencode/plugin/gui"
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, ServerSelect, useServerIdentity, type ServerSelection } from "opencode-shared/gui"
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, ServerSelect, rpcErrorMessage, useServerIdentity, type ServerSelection } from "opencode-shared/gui"
 import { scopeChipLabel, useT } from "./i18n"
 import { NotesRpc } from "./contract"
 import type {
@@ -313,7 +313,7 @@ export function NotesBody(props: {
         : all
       setResNotes(res)
     } catch (e) {
-      setError(String(e))
+      setError(rpcErrorMessage(e))
     } finally {
       setLoading(false)
     }
@@ -447,7 +447,7 @@ export function NotesBody(props: {
       await reloadSelected(selectedId())
       ctx.toast.show({ title: done, variant: "success" })
     } catch (e) {
-      const message = String(e)
+      const message = rpcErrorMessage(e)
       await loadNotes()
       setError(message)
       ctx.toast.show({ title: done, description: message, variant: "error" })
@@ -494,7 +494,7 @@ export function NotesBody(props: {
         setError(res.error ?? t("form.saveError"))
       }
     } catch (e) {
-      setError(String(e))
+      setError(rpcErrorMessage(e))
     } finally {
       setSaving(false)
       void loadNotes()
