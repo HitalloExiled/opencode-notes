@@ -20,7 +20,7 @@ import { For, Show } from "solid-js"
 import type { Accessor } from "solid-js"
 import { usePanel, usePlugin } from "@opencode/plugin/gui"
 import type { ServerRef } from "@opencode/plugin/gui"
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, rpcErrorMessage, useServerIdentity } from "opencode-shared/gui"
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, rpcErrorMessage } from "opencode-shared/gui"
 import { scopeChipLabel, useT } from "./i18n"
 import { NotesRpc } from "./contract"
 import type {
@@ -176,20 +176,6 @@ export function NotesBody(props: {
     restore: (input: RestoreInput): Promise<NoteResult> => client().restore(input),
     delete: (input: DeleteInput): Promise<NoteResult> => client().delete(input),
   }
-
-  // Origin chip: the bound server plus the server-process block its status RPC
-  // reports — one origin per screen, never a hybrid.
-  const [status, setStatus] = createSignal<Status | undefined>(undefined)
-  createEffect(() => {
-    const value = props.server()
-    if (!value) return
-    void value
-      .client.rpc(NotesRpc)
-      .status({})
-      .then((loaded) => setStatus(loaded as Status))
-      .catch(() => undefined)
-  })
-  const serverIdentity = useServerIdentity(() => props.server(), () => status()?.server)
 
   /* ---------- state ---------- */
   const [query, setQuery] = createSignal("")
@@ -1019,11 +1005,6 @@ export function NotesBody(props: {
           {t("notesTitle")}
         </h2>
         <span class="notes-count">{t("notesCount", count())}</span>
-        {/* Panel-only: the global overlay shows its origin through the
-            head's ServerSelect; a chip here would repeat it. */}
-        <Show when={!modal()}>
-          <ServerChip identity={serverIdentity()} class="notes-server-chip" fallback={t("server.fallback")} />
-        </Show>
         <span class="notes-spacer" />
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
