@@ -10,6 +10,7 @@
  */
 
 import { Ipc } from "@opencode/plugin/gui"
+import { Rpc } from "@opencode/schema/rpc"
 import { Schema } from "effect"
 
 /* ------------------------------------------------------------------ */
@@ -67,10 +68,20 @@ export type NoteResult = {
 
 export type Driver = "sqlite" | "none"
 
+/** Server-process identity: which server process answered the status call. */
+export type ServerBlock = {
+  pid: number
+  hostname?: string | undefined
+  appVersion: string
+  dbPath: string
+}
+
 export type Status = {
   driver: Driver
   hasFts: boolean
   dbPath: string
+  /** Which server process answered; absent on older servers. */
+  server?: ServerBlock | undefined
 }
 
 export type ListOptions = {
@@ -190,10 +201,18 @@ export const driverSchema = Schema.Union([
   Schema.Literal("none"),
 ])
 
+export const serverSchema = Schema.Struct({
+  pid: Schema.Number,
+  hostname: Schema.optional(Schema.String),
+  appVersion: Schema.String,
+  dbPath: Schema.String,
+})
+
 export const statusSchema = Schema.Struct({
   driver: driverSchema,
   hasFts: Schema.Boolean,
   dbPath: Schema.String,
+  server: Schema.optional(serverSchema),
 })
 
 export const listOptionsSchema = Schema.Struct({
@@ -270,4 +289,84 @@ export const NotesApi = Ipc.define({
     restore: { input: restoreInputSchema, output: noteResultSchema },
     delete: { input: deleteInputSchema, output: noteResultSchema },
   },
+})
+
+/* ------------------------------------------------------------------ */
+/* The RPC                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The same surface over RPC, so any GUI window can read/write the notes.db of
+ * whichever server it is routed to (the desktop main only holds the host DB).
+ * The schemas are the IPC ones, adapted with `toStandardSchemaV1`.
+ */
+export const NotesRpc = Rpc.define({
+  id: "opencode.notes",
+  methods: {
+    status: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({})),
+      output: Schema.toStandardSchemaV1(statusSchema),
+    },
+    count: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({})),
+      output: Schema.toStandardSchemaV1(Schema.Number),
+    },
+    whoami: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({})),
+      output: Schema.toStandardSchemaV1(Schema.String),
+    },
+    list: {
+      input: Schema.toStandardSchemaV1(listOptionsSchema),
+      output: Schema.toStandardSchemaV1(Schema.Array(noteSchema)),
+    },
+    view: {
+      input: Schema.toStandardSchemaV1(Schema.Number),
+      output: Schema.toStandardSchemaV1(Schema.optional(noteSchema)),
+    },
+    detail: {
+      input: Schema.toStandardSchemaV1(Schema.Number),
+      output: Schema.toStandardSchemaV1(Schema.optional(noteDetailSchema)),
+    },
+    search: {
+      input: Schema.toStandardSchemaV1(searchInputSchema),
+      output: Schema.toStandardSchemaV1(Schema.Array(noteSchema)),
+    },
+    add: {
+      input: Schema.toStandardSchemaV1(addInputSchema),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    update: {
+      input: Schema.toStandardSchemaV1(updateInputSchema),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    confirm: {
+      input: Schema.toStandardSchemaV1(Schema.Number),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    dispute: {
+      input: Schema.toStandardSchemaV1(disputeInputSchema),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    retract: {
+      input: Schema.toStandardSchemaV1(retractInputSchema),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    pin: {
+      input: Schema.toStandardSchemaV1(Schema.Number),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    unpin: {
+      input: Schema.toStandardSchemaV1(Schema.Number),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    restore: {
+      input: Schema.toStandardSchemaV1(restoreInputSchema),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    delete: {
+      input: Schema.toStandardSchemaV1(deleteInputSchema),
+      output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+  },
+  events: {},
 })

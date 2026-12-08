@@ -496,6 +496,18 @@ export function getStore(): Promise<{ store: Store | null; reason: string }> {
   return storePromise
 }
 
+/**
+ * Opens a store at an explicit path, bypassing the `$NOTES_DB` cache. Used by
+ * tests that need an isolated database independent of the process-wide store.
+ */
+export async function openStoreAt(path: string): Promise<Store> {
+  const parent = path.slice(0, path.lastIndexOf("/"))
+  if (parent) mkdirSync(parent, { recursive: true })
+  const db = await nativeDb(path)
+  initSchema(db)
+  return { db, fts: hasFts(db), driver: "native" }
+}
+
 export async function requireStore(): Promise<Store> {
   const { store, reason } = await getStore()
   if (store === null) throw new Error(reason)

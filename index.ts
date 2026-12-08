@@ -33,6 +33,8 @@ import {
 } from "./notes.js";
 import { buildPinnedInfo, createRuntime, onCompaction, onContext } from "./src/inject.js";
 import { registerCommands } from "./commands.js";
+import { NotesRpc } from "./src/gui/contract.js";
+import { createNotesRpcHandlers } from "./src/rpc.js";
 
 export default Plugin.define({
   id: "notes",
@@ -88,8 +90,12 @@ export default Plugin.define({
       onCompaction(ctx, runtime, event),
     );
     const commands = await registerCommands(ctx);
+    // The GUI data layer over RPC: any window reads/writes the notes.db of the
+    // server its session is routed to (status also reports the server block).
+    const rpcRegistration = await ctx.rpc.register(NotesRpc, createNotesRpcHandlers(ctx));
 
     return async () => {
+      await rpcRegistration.dispose().catch(() => undefined);
       await commands.dispose().catch(() => undefined);
       await compactionHook.dispose().catch(() => undefined);
       await contextHook.dispose().catch(() => undefined);
