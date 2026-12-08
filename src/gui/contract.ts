@@ -1,15 +1,17 @@
 /**
- * Notes GUI — IPC contract.
+ * Notes RPC contract.
  *
- * Types (used by the window + main for shaping data) are declared next to the
- * runtime Effect schemas (used by the IPC bridge to encode/decode). The two
- * are kept in lockstep: every `type` has a matching schema and vice versa.
+ * Types (used by the window and the server for shaping data) are declared
+ * next to the runtime Effect schemas (used by the RPC bridge to
+ * encode/decode). The two are kept in lockstep: every `type` has a matching
+ * schema and vice versa.
  *
- * Only the app-provided modules are importable here: `effect` (top-level
- * `Schema`, `Schema.optional(...)`) and `@opencode/plugin/gui` (`Ipc`).
+ * Only server-safe modules are importable here: `effect` (`Schema`) and
+ * `@opencode/schema/rpc` (`Rpc`). The server entry imports this file (via
+ * `src/rpc.ts`), so a GUI-only module (`@opencode/plugin/gui`) would fail
+ * the plugin load — the host rejects it outside the window.
  */
 
-import { Ipc } from "@opencode/plugin/gui"
 import { Rpc } from "@opencode/schema/rpc"
 import { Schema } from "effect"
 
@@ -266,39 +268,13 @@ export const deleteInputSchema = Schema.Struct({
 })
 
 /* ------------------------------------------------------------------ */
-/* The Ipc                                                             */
-/* ------------------------------------------------------------------ */
-
-export const NotesApi = Ipc.define({
-  id: "notes",
-  methods: {
-    status: { output: statusSchema },
-    count: { output: Schema.Number },
-    whoami: { output: Schema.String },
-    list: { input: listOptionsSchema, output: Schema.Array(noteSchema) },
-    view: { input: Schema.Number, output: Schema.optional(noteSchema) },
-    detail: { input: Schema.Number, output: Schema.optional(noteDetailSchema) },
-    search: { input: searchInputSchema, output: Schema.Array(noteSchema) },
-    add: { input: addInputSchema, output: noteResultSchema },
-    update: { input: updateInputSchema, output: noteResultSchema },
-    confirm: { input: Schema.Number, output: noteResultSchema },
-    dispute: { input: disputeInputSchema, output: noteResultSchema },
-    retract: { input: retractInputSchema, output: noteResultSchema },
-    pin: { input: Schema.Number, output: noteResultSchema },
-    unpin: { input: Schema.Number, output: noteResultSchema },
-    restore: { input: restoreInputSchema, output: noteResultSchema },
-    delete: { input: deleteInputSchema, output: noteResultSchema },
-  },
-})
-
-/* ------------------------------------------------------------------ */
 /* The RPC                                                             */
 /* ------------------------------------------------------------------ */
 
 /**
- * The same surface over RPC, so any GUI window can read/write the notes.db of
- * whichever server it is routed to (the desktop main only holds the host DB).
- * The schemas are the IPC ones, adapted with `toStandardSchemaV1`.
+ * The GUI data surface over RPC: any window reads/writes the notes.db of
+ * whichever server it is routed to. The effect schemas are adapted with
+ * `toStandardSchemaV1`.
  */
 export const NotesRpc = Rpc.define({
   id: "opencode.notes",
