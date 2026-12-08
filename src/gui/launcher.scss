@@ -37,6 +37,12 @@
   border-bottom: 1px solid var(--v2-border-border-muted);
 }
 
+.notes-modal-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .notes-modal-title {
   margin: 0;
   font-size: 13px;

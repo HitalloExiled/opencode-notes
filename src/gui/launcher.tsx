@@ -16,7 +16,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { usePlugin } from "@opencode/plugin/gui"
 import type { Context } from "@opencode/plugin/gui"
-import { useServerSelection } from "opencode-shared/gui"
+import { ServerSelect, useServerSelection } from "opencode-shared/gui"
 import { NotesRpc } from "./contract"
 import { useT } from "./i18n"
 import { NotesBody } from "./view"
@@ -155,10 +155,20 @@ function NotesModal(props: { onClose: () => void }) {
       >
         <div class="notes-modal-head">
           <h2 class="notes-modal-title">{t("modal.title")}</h2>
-          <ctx.ui.IconButton icon="close" label={t("modal.close")} onClick={() => props.onClose()} />
+          {/* Canonical selector spot: overlay head, left of the close button
+              (right side) — the same place the plans overlay keeps it. */}
+          <div class="notes-modal-head-actions">
+            <ServerSelect
+              label={t("serverSelect.label")}
+              selection={selection}
+              fallback={t("server.fallback")}
+              class="notes-server-select"
+            />
+            <ctx.ui.IconButton icon="close" label={t("modal.close")} onClick={() => props.onClose()} />
+          </div>
         </div>
         <div class="notes-modal-body">
-          <NotesBody visible={() => true} mode="modal" server={selection.server} selection={selection} />
+          <NotesBody visible={() => true} mode="modal" server={selection.server} />
         </div>
       </div>
     </div>

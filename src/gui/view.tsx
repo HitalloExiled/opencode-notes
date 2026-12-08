@@ -20,7 +20,7 @@ import { For, Show } from "solid-js"
 import type { Accessor } from "solid-js"
 import { usePanel, usePlugin } from "@opencode/plugin/gui"
 import type { ServerRef } from "@opencode/plugin/gui"
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, ServerSelect, rpcErrorMessage, useServerIdentity, type ServerSelection } from "opencode-shared/gui"
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, rpcErrorMessage, useServerIdentity } from "opencode-shared/gui"
 import { scopeChipLabel, useT } from "./i18n"
 import { NotesRpc } from "./contract"
 import type {
@@ -123,8 +123,6 @@ export function NotesBody(props: {
   mode?: "panel" | "modal"
   /** Data origin: the server whose notes.db this surface reads and writes. */
   server: Accessor<ServerRef | undefined>
-  /** Selector shown on the global surface; panels bind to their session. */
-  selection?: ServerSelection | undefined
 }) {
   const ctx = usePlugin()
   const modal = () => props.mode === "modal"
@@ -1022,14 +1020,6 @@ export function NotesBody(props: {
         </h2>
         <span class="notes-count">{t("notesCount", count())}</span>
         <ServerChip identity={serverIdentity()} class="notes-server-chip" fallback={t("server.fallback")} />
-        {props.selection ? (
-          <ServerSelect
-            label={t("serverSelect.label")}
-            selection={props.selection}
-            fallback={t("server.fallback")}
-            class="notes-server-select"
-          />
-        ) : null}
         <span class="notes-spacer" />
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
