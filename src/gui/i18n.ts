@@ -5,7 +5,9 @@ import { createI18n, interpolate, supportedLocale } from "opencode-shared/gui";
 const EN = {
   notesTitle: "Notes",
   notesCount: "{0} notes",
-  "server.desktop": "desktop",
+  "serverSelect.label": "Server",
+  "server.fallback": "server",
+  "server.missing": "No server is connected to this screen",
   newNote: "New note",
   searchLabel: "Search notes",
   searchPlaceholder: "Search memory…",
@@ -125,7 +127,9 @@ const EN = {
 
 const PT: Record<keyof typeof EN, string> = {
   notesTitle: "Notas",
-  "server.desktop": "desktop",
+  "serverSelect.label": "Servidor",
+  "server.fallback": "servidor",
+  "server.missing": "Nenhum server está conectado a esta tela",
   notesCount: "{0} notas",
   newNote: "Nova nota",
   searchLabel: "Buscar notas",

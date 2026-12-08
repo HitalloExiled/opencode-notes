@@ -7,19 +7,37 @@
  * localized (pt-br or en-us, following the Opencode locale; en-us is the fallback).
  * Code stays in English.
  *
- * Data: reads notes over the GUI IPC (`ctx.main(NotesApi)`), full CRUD —
- * add / edit / confirm / dispute / retract / pin / unpin / restore —
- * FTS search with LIKE fallback, pinned notes grouped at the top, and
- * revision history.
+ * Data: reads and writes over the server's `NotesRpc` — the panel binds to the
+ * routed session's server, the global overlay to the selected server — full
+ * CRUD (add / edit / confirm / dispute / retract / pin / unpin / restore),
+ * FTS search with LIKE fallback, pinned notes grouped at the top, and revision
+ * history. A screen shows data from ONE origin (host server), never the
+ * desktop main DB.
  */
 
 import { createEffect, createMemo, createSignal } from "solid-js"
 import { For, Show } from "solid-js"
+import type { Accessor } from "solid-js"
 import { usePanel, usePlugin } from "@opencode/plugin/gui"
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip } from "opencode-shared/gui"
+import type { ServerRef } from "@opencode/plugin/gui"
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, ServerSelect, useServerIdentity, type ServerSelection } from "opencode-shared/gui"
 import { scopeChipLabel, useT } from "./i18n"
-import { NotesApi } from "./contract"
-import type { Note, NoteDetail, NoteResult, Revision, Status } from "./contract"
+import { NotesRpc } from "./contract"
+import type {
+  AddInput,
+  DeleteInput,
+  DisputeInput,
+  ListOptions,
+  Note,
+  NoteDetail,
+  NoteResult,
+  RestoreInput,
+  RetractInput,
+  Revision,
+  SearchInput,
+  Status,
+  UpdateInput,
+} from "./contract"
 import {
   applyFilters,
   noteMatchesScope,
@@ -87,7 +105,9 @@ const [renderMode, setRenderMode] = createSignal<"markdown" | "raw">("markdown")
 
 export function NotesView() {
   const panel = usePanel()
-  return <NotesBody visible={() => panel.visible()} mode="panel" />
+  const ctx = usePlugin()
+  // The panel binds to the routed session's server: its notes.db is the origin.
+  return <NotesBody visible={() => panel.visible()} mode="panel" server={() => ctx.sessions.current()?.server} />
 }
 
 /**
@@ -98,9 +118,15 @@ export function NotesView() {
  * affordances are the "current project" toggle and attaching a note to the
  * composer — a global list must not push into a session the user did not open.
  */
-export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "modal" }) {
+export function NotesBody(props: {
+  visible: () => boolean
+  mode?: "panel" | "modal"
+  /** Data origin: the server whose notes.db this surface reads and writes. */
+  server: Accessor<ServerRef | undefined>
+  /** Selector shown on the global surface; panels bind to their session. */
+  selection?: ServerSelection | undefined
+}) {
   const ctx = usePlugin()
-  const api = ctx.main(NotesApi)
   const modal = () => props.mode === "modal"
   // Localized strings for the active Opencode locale (pt-br or en-us,
   // everything else falls back to en-us).
@@ -127,22 +153,45 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
     return opt.split("/").pop() ?? opt
   }
 
-  // Data origin chip. A plugin screen shows data from ONE origin only (host
-  // server or desktop main, never both). Notes data is served by the desktop
-  // main process (IPC), not by a server, so the single chip shows that origin
-  // (desktop + the notes.db path).
+  // Single origin: every read/write goes to the bound server's notes.db over
+  // NotesRpc; without a bound server the calls fail into the error banner.
+  const client = () => {
+    const value = props.server()
+    if (!value) throw new Error(t("server.missing"))
+    return value.client.rpc(NotesRpc)
+  }
+  const api = {
+    status: (): Promise<Status> => client().status({}),
+    count: (): Promise<number> => client().count({}),
+    whoami: (): Promise<string> => client().whoami({}),
+    list: (opts: ListOptions): Promise<Note[]> => client().list(opts) as Promise<Note[]>,
+    view: (id: number): Promise<Note | undefined> => client().view(id) as Promise<Note | undefined>,
+    detail: (id: number): Promise<NoteDetail | undefined> => client().detail(id) as Promise<NoteDetail | undefined>,
+    search: (input: SearchInput): Promise<Note[]> => client().search(input) as Promise<Note[]>,
+    add: (input: AddInput): Promise<NoteResult> => client().add(input),
+    update: (input: UpdateInput): Promise<NoteResult> => client().update(input),
+    confirm: (id: number): Promise<NoteResult> => client().confirm(id),
+    dispute: (input: DisputeInput): Promise<NoteResult> => client().dispute(input),
+    retract: (input: RetractInput): Promise<NoteResult> => client().retract(input),
+    pin: (id: number): Promise<NoteResult> => client().pin(id),
+    unpin: (id: number): Promise<NoteResult> => client().unpin(id),
+    restore: (input: RestoreInput): Promise<NoteResult> => client().restore(input),
+    delete: (input: DeleteInput): Promise<NoteResult> => client().delete(input),
+  }
+
+  // Origin chip: the bound server plus the server-process block its status RPC
+  // reports — one origin per screen, never a hybrid.
   const [status, setStatus] = createSignal<Status | undefined>(undefined)
   createEffect(() => {
-    void api
-      .status()
-      .then((value) => setStatus(value))
+    const value = props.server()
+    if (!value) return
+    void value
+      .client.rpc(NotesRpc)
+      .status({})
+      .then((loaded) => setStatus(loaded as Status))
       .catch(() => undefined)
   })
-  const dataIdentity = createMemo(() => {
-    const value = status()
-    if (!value) return undefined
-    return { name: t("server.desktop"), dbPath: value.dbPath }
-  })
+  const serverIdentity = useServerIdentity(() => props.server(), () => status()?.server)
 
   /* ---------- state ---------- */
   const [query, setQuery] = createSignal("")
@@ -958,7 +1007,15 @@ export function NotesBody(props: { visible: () => boolean; mode?: "panel" | "mod
           {t("notesTitle")}
         </h2>
         <span class="notes-count">{t("notesCount", count())}</span>
-        <ServerChip identity={dataIdentity()} class="notes-server-chip" />
+        <ServerChip identity={serverIdentity()} class="notes-server-chip" fallback={t("server.fallback")} />
+        {props.selection ? (
+          <ServerSelect
+            label={t("serverSelect.label")}
+            selection={props.selection}
+            fallback={t("server.fallback")}
+            class="notes-server-select"
+          />
+        ) : null}
         <span class="notes-spacer" />
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
