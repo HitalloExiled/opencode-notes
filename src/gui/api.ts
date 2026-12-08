@@ -1,5 +1,5 @@
 /**
- * Notes GUI — shared data layer for both transports.
+ * Notes GUI — shared data layer for the RPC transport.
  *
  * The desktop main process serves these handlers over IPC (`main.ts`), and the
  * server plugin serves the same ones over RPC (`../rpc.ts`) so any window can
@@ -49,34 +49,48 @@ import {
 /* Row mapping (DB snake_case -> contract camelCase)                    */
 /* ------------------------------------------------------------------ */
 
-const toNote = (r: NoteRow): Note => ({
-  id: r.id,
-  timestamp: r.timestamp,
-  category: r.category,
-  title: r.title,
-  content: r.content,
-  tags: r.tags ?? undefined,
-  scope: r.scope ?? undefined,
-  projects: r.projects,
-  author: r.author ?? undefined,
-  verifiedAt: r.verified_at ?? undefined,
-  disputedAt: r.disputed_at ?? undefined,
-  retractedAt: r.retracted_at ?? undefined,
-  statusReason: r.status_reason ?? undefined,
-  pinned: r.pinned === 1 || r.pinned === true,
-})
+/*
+ * Optional fields are OMITTED when absent, never set to `undefined`: the RPC
+ * bridge validates the output with the contract's standard schema, which
+ * materializes optional keys as explicit `undefined`, and the HTTP body
+ * encoder then rejects the value ("Expected JSON value"). Keeping the
+ * objects JSON-clean is what the wire boundary needs; readers see `undefined`
+ * for a missing key either way.
+ */
+const toNote = (r: NoteRow): Note => {
+  const note: Note = {
+    id: r.id,
+    timestamp: r.timestamp,
+    category: r.category,
+    title: r.title,
+    content: r.content,
+    projects: r.projects,
+    pinned: r.pinned === 1 || r.pinned === true,
+  };
+  if (r.tags != null) note.tags = r.tags;
+  if (r.scope != null) note.scope = r.scope;
+  if (r.author != null) note.author = r.author;
+  if (r.verified_at != null) note.verifiedAt = r.verified_at;
+  if (r.disputed_at != null) note.disputedAt = r.disputed_at;
+  if (r.retracted_at != null) note.retractedAt = r.retracted_at;
+  if (r.status_reason != null) note.statusReason = r.status_reason;
+  return note;
+};
 
-const toRevision = (r: RevisionRow): NoteDetail["revisions"][number] => ({
-  id: r.id,
-  revisedAt: r.revised_at,
-  timestamp: r.timestamp,
-  category: r.category,
-  tags: r.tags ?? undefined,
-  scope: r.scope ?? undefined,
-  projects: r.projects,
-  title: r.title,
-  content: r.content,
-})
+const toRevision = (r: RevisionRow): NoteDetail["revisions"][number] => {
+  const revision: NoteDetail["revisions"][number] = {
+    id: r.id,
+    revisedAt: r.revised_at,
+    timestamp: r.timestamp,
+    category: r.category,
+    projects: r.projects,
+    title: r.title,
+    content: r.content,
+  };
+  if (r.tags != null) revision.tags = r.tags;
+  if (r.scope != null) revision.scope = r.scope;
+  return revision;
+};
 
 /*
  * The OS user that auto-fills the form's "Autor" field. Resolved where the
@@ -98,7 +112,7 @@ const failure = (error: string): NoteResult => ({ ok: false, error })
 const fromWrite = (r: { ok: true; note: NoteRow } | { ok: false; error: string }): NoteResult =>
   r.ok ? { ok: true, note: toNote(r.note) } : failure(r.error)
 
-/** The handler surface both transports serve (the `NotesApi`/`NotesRpc` body). */
+/** The handler surface the RPC serves (the `NotesRpc` body). */
 export type NotesApiImpl = {
   whoami: () => Promise<string>
   status: () => Promise<Status>
@@ -119,7 +133,7 @@ export type NotesApiImpl = {
 }
 
 /**
- * The handler surface both transports serve (the `NotesApi`/`NotesRpc` body).
+ * The handler surface the RPC serves (the `NotesRpc` body).
  * `getStore` is injectable so tests run against an isolated database instead
  * of the process-wide `$NOTES_DB` cache.
  */
