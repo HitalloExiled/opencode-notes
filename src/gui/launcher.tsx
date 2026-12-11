@@ -1,11 +1,12 @@
 /**
- * The global notes surface: a titlebar pill with the total count and the
- * overlay it opens.
+ * The global notes surface: a project-menu entry and the overlay it opens.
  *
- * The pill lives in the host's titlebar (two plugins can sit side by side
- * there); the overlay covers the window with the shared `NotesBody`, so the
- * panel and the global surface have one implementation. The count is module
- * state shared by the pill (registered in `setup`) and the overlay.
+ * The entry is a `session.location.menu` item — the host mounts that slot
+ * inside the project/location menu, only while the menu is open — so the
+ * overlay cannot ride it. It mounts on a `window.bottom` slot item instead:
+ * a single, always-mounted instance, portaled over the window with the shared
+ * `NotesBody`, so the panel and the global surface have one implementation.
+ * The entry shows no counter (the count machinery died with the old pill).
  *
  * The overlay is ours, not `ctx.ui.Dialog`: the host caps dialogs at 980×600,
  * while this one uses the window height minus 40px. Esc, outside click, focus
@@ -15,20 +16,15 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { usePlugin } from "@opencode/plugin/gui"
-import type { Context } from "@opencode/plugin/gui"
 import { ServerSelect, useServerSelection } from "opencode-shared/gui"
-import { NotesRpc } from "./contract"
 import { useT } from "./i18n"
 import { NotesBody } from "./view"
 import launcherCss from "./launcher.scss?inline"
 
 const CSS = launcherCss
 
-const [count, setCount] = createSignal(0)
 const [opened, setOpened] = createSignal(false)
 
-/** Total notes, for the titlebar pill. */
-export const noteCount = (): number => count()
 export const openNotesOverlay = (): void => {
   setOpened(true)
 }
@@ -37,50 +33,28 @@ const close = (): void => {
 }
 
 /**
- * Starts the note count (mount, window focus, every minute). Call once from
- * `setup`; the returned cleanup stops the timer and the listener.
+ * The project-menu entry: a row in the location menu that opens the overlay.
  */
-export function startNotesCount(ctx: Context): () => void {
-  const refresh = () => {
-    // The pill sits in a session header: its count is that session's server's
-    // notes.db, read over NotesRpc.
-    const server = ctx.sessions.current()?.server
-    if (!server) return
-    void server
-      .client.rpc(NotesRpc)
-      .count({})
-      .then((total) => setCount(total))
-      .catch(() => undefined)
-  }
-  refresh()
-  const timer = setInterval(refresh, 60_000)
-  const onFocus = () => refresh()
-  window.addEventListener("focus", onFocus)
-  return () => {
-    clearInterval(timer)
-    window.removeEventListener("focus", onFocus)
-  }
-}
-
-/**
- * The session header entry: a small pill with the total count, next to the
- * other plugins' pills in the timeline title row.
- */
-export function NotesPill(props: { active: boolean }) {
+export function NotesMenuEntry() {
   const ctx = usePlugin()
   const t = useT()
   return (
-    <Show when={props.active}>
-      <ctx.ui.Button size="small" variant="ghost-muted" icon="file-document" onClick={openNotesOverlay}>
-        {t("launcher.label", noteCount())}
-      </ctx.ui.Button>
-      {/* The overlay is fixed and rides the pill's slot item: no second mount. */}
-      <Show when={opened()}>
-        <Portal>
-          <style>{CSS}</style>
-          <NotesModal onClose={close} />
-        </Portal>
-      </Show>
+    <ctx.ui.MenuItem label={t("menu.notes")} icon="file-document" onSelect={openNotesOverlay} />
+  )
+}
+
+/**
+ * The overlay mount: a `window.bottom` slot item, single and always mounted.
+ * Renders nothing until the overlay opens; the portal carries it over the
+ * window so the closed menu cannot take it down.
+ */
+export function NotesOverlayMount() {
+  return (
+    <Show when={opened()}>
+      <Portal>
+        <style>{CSS}</style>
+        <NotesModal onClose={close} />
+      </Portal>
     </Show>
   )
 }

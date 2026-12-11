@@ -13,7 +13,7 @@ const EN = {
   searchPlaceholder: "Search memory…",
   "group.pinned": "Pinned",
   "group.others": "Other notes",
-  "launcher.label": "Notes · {0}",
+  "menu.notes": "Notes",
   "modal.title": "All notes",
   "modal.close": "Close",
   filterPinned: "Pinned",
@@ -136,7 +136,7 @@ const PT: Record<keyof typeof EN, string> = {
   searchPlaceholder: "Buscar na memória…",
   "group.pinned": "Fixadas",
   "group.others": "Outras notas",
-  "launcher.label": "Notas · {0}",
+  "menu.notes": "Notas",
   "modal.title": "Todas as notas",
   "modal.close": "Fechar",
   filterPinned: "Fixadas",
@@ -253,8 +253,8 @@ const { useLocale, useT } = i18n
 export { useLocale, useT }
 
 /**
- * Translation outside a component or contribution, such as the titlebar pill
- * registered from `setup()`, where `usePlugin()` has no provider.
+ * Translation outside a component or contribution, where `useT()` has no
+ * provider (for example, a host callback built in `setup()`).
  */
 export function tStatic(rawLocale: string | undefined, key: string, ...args: unknown[]): string {
   const table = i18n.tables[supportedLocale(rawLocale)]
