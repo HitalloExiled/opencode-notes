@@ -6,6 +6,7 @@
  *  - a command palette / keybind / slash entry (`Command`),
  *  - a "+ / New tab" menu entry (`MenuItem`),
  *  - a project/location menu entry (`session.location.menu` slot) that opens
+ *    the side panel tab, and a header pill (`session.header` slot) that opens
  *    the global overlay, which mounts on `window.bottom` (the menu slot
  *    unmounts when the menu closes, so the overlay cannot ride the entry).
  */
@@ -18,7 +19,7 @@ import type {
   SetupContext,
 } from "@opencode/plugin/gui"
 import { Command, MenuItem, Panel, Slot } from "@opencode/plugin/gui"
-import { NotesMenuEntry, NotesOverlayMount } from "./launcher"
+import { NotesMenuEntry, NotesOverlayMount, NotesPill } from "./launcher"
 import { NotesView } from "./view"
 
 export const openNotesId = "notes"
@@ -61,11 +62,20 @@ export function setup(ctx: SetupContext<never>): () => void {
   }))
 
   // The entry is an item in the project/location menu (the host mounts that
-  // slot inside the menu, only while it is open); the overlay mounts
-  // separately on window.bottom — a single, always-mounted instance.
+  // slot inside the menu, only while it is open); it opens the side panel.
+  // The overlay mounts separately on window.bottom — a single, always-mounted
+  // instance — and the header pill below is what opens it.
   ctx.add(Slot, {
     at: "session.location.menu",
-    render: () => <NotesMenuEntry />,
+    render: (input) => <NotesMenuEntry session={input.session} />,
+  })
+
+  // The header entry is a pill in the timeline's title row (session.header);
+  // it opens the global overlay, without a counter.
+  ctx.add(Slot, {
+    at: "session.header",
+    order: -5,
+    render: (input) => <NotesPill active={input.active} />,
   })
 
   ctx.add(Slot, {

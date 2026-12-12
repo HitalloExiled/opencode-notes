@@ -1,27 +1,54 @@
 /**
- * The global notes surface: a project-menu entry and the overlay it opens.
+ * The global notes surface: a project-menu entry, the header pill and the
+ * overlay they open.
  *
- * The entry is a `session.location.menu` item — the host mounts that slot
- * inside the project/location menu, only while the menu is open — so the
- * overlay cannot ride it. It mounts on a `window.bottom` slot item instead:
- * a single, always-mounted instance, portaled over the window with the shared
- * `NotesBody`, so the panel and the global surface have one implementation.
- * The entry shows no counter (the count machinery died with the old pill).
+ * The menu entry is a `session.location.menu` item that opens the side panel;
+ * the overlay cannot ride it because the host mounts that slot inside the
+ * menu, only while the menu is open. It mounts on a `window.bottom` slot item
+ * instead: a single, always-mounted instance, portaled over the window with
+ * the shared `NotesBody`, so the panel and the global surface have one
+ * implementation. The header pill (`session.header`) opens the overlay and
+ * carries no counter (the count machinery died with the old pill).
  *
- * The overlay is ours, not `ctx.ui.Dialog`: the host caps dialogs at 980×600,
- * while this one uses the window height minus 40px. Esc, outside click, focus
- * and scroll lock are handled here, following the panel editor's overlay.
+ * The overlay fills the main column — from the sidebar's right edge to the
+ * window edge, full height — like a chat view with no panels open. It is ours,
+ * not `ctx.ui.Dialog`: Esc and focus are handled here, following the panel
+ * editor's overlay.
  */
 
 import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { usePlugin } from "@opencode/plugin/gui"
+import { usePlugin, type SessionRef } from "@opencode/plugin/gui"
 import { ServerSelect, useServerSelection } from "opencode-shared/gui"
 import { useT } from "./i18n"
 import { NotesBody } from "./view"
 import launcherCss from "./launcher.scss?inline"
 
 const CSS = launcherCss
+
+/**
+ * The overlay's left edge: the docked sidebar's right edge, measured from the
+ * host's `vertical-tabs-sidebar` element (0 when the sidebar is hidden). The
+ * sidebar's width is dynamic (resize, collapse), so a ResizeObserver tracks it.
+ */
+function useColumnLeft(): () => number {
+  const [left, setLeft] = createSignal(0)
+  onMount(() => {
+    const aside = document.querySelector('[data-slot="vertical-tabs-sidebar"]')
+    const measure = (): void => {
+      setLeft(aside instanceof HTMLElement ? aside.getBoundingClientRect().width : 0)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    if (aside instanceof HTMLElement) observer.observe(aside)
+    window.addEventListener("resize", measure)
+    onCleanup(() => {
+      observer.disconnect()
+      window.removeEventListener("resize", measure)
+    })
+  })
+  return left
+}
 
 const [opened, setOpened] = createSignal(false)
 
@@ -33,13 +60,33 @@ const close = (): void => {
 }
 
 /**
- * The project-menu entry: a row in the location menu that opens the overlay.
+ * The project-menu entry: a row in the location menu that opens the side panel.
  */
-export function NotesMenuEntry() {
+export function NotesMenuEntry(props: { session: SessionRef }) {
   const ctx = usePlugin()
   const t = useT()
   return (
-    <ctx.ui.MenuItem label={t("menu.notes")} icon="file-document" onSelect={openNotesOverlay} />
+    <ctx.ui.MenuItem
+      label={t("menu.notes")}
+      icon="file-document"
+      onSelect={() => ctx.layout.open(`${ctx.id}:notes`, props.session)}
+    />
+  )
+}
+
+/**
+ * The session header entry: a small pill next to the other plugins' pills in
+ * the timeline title row. Opens the global overlay; carries no counter.
+ */
+export function NotesPill(props: { active: boolean }) {
+  const ctx = usePlugin()
+  const t = useT()
+  return (
+    <Show when={props.active}>
+      <ctx.ui.Button size="small" variant="ghost-muted" onClick={openNotesOverlay}>
+        {t("menu.notes")}
+      </ctx.ui.Button>
+    </Show>
   )
 }
 
@@ -115,8 +162,10 @@ function NotesModal(props: { onClose: () => void }) {
     }
   }
 
+  const columnLeft = useColumnLeft()
+
   return (
-    <div class="notes-modal-scrim" onClick={() => props.onClose()}>
+    <div class="notes-modal-scrim" style={{ left: `${columnLeft()}px` }}>
       <div
         ref={panel}
         class="notes-modal"
@@ -124,7 +173,6 @@ function NotesModal(props: { onClose: () => void }) {
         aria-modal="true"
         aria-label={t("modal.title")}
         tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={trapTab}
       >
         <div class="notes-modal-head">
