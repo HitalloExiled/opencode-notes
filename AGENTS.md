@@ -35,9 +35,10 @@ src/store.ts             SHARED data layer: node:sqlite, schema v9, migrations, 
 src/gui.tsx              ./gui-experimental entry → { main, setup }
 src/gui/main.ts          main-process IPC provider (NotesApi); maps DB rows → IPC shapes
 src/gui/contract.ts      NotesApi IPC contract + zod schemas (the GUI↔main boundary)
-src/gui/setup.tsx        renderer: registers the Notes tab, the window.bottom launcher, menu
+src/gui/setup.tsx        renderer: registers the Notes tab, the location-menu
+                         entry + overlay mount, menu
 src/gui/view.tsx         the SolidJS UI: NotesView (panel wrapper) and NotesBody (shared)
-src/gui/launcher.tsx     titlebar pill + the all-notes overlay (mounted by a slot item)
+src/gui/launcher.tsx     project-menu entry + the all-notes overlay (window.bottom mount)
 src/gui/filters.ts       pure filter/display logic (deterministic, unit-tested)
 src/gui/i18n.ts          PT-BR / EN-US copy (follows the Opencode locale)
 test/                    bun tests (see "Tests")
@@ -67,19 +68,21 @@ These are standing constraints, not suggestions:
 - **One notes UI, two surfaces.** `NotesBody` (`src/gui/view.tsx`) owns load,
   filters, cards, actions, pagination and the grouped listing; `src/gui/setup.tsx`
   renders it in the panel and `src/gui/launcher.tsx` inside the global overlay.
-  Never duplicate filter/list/card logic in the launcher: it owns only the bar,
-  the overlay shell and the count. Panel-only affordances are the "current
+  Never duplicate filter/list/card logic in the launcher: it owns only the
+  entry and the overlay shell. Panel-only affordances are the "current
   project" toggle and attaching a note to the composer.
-- **The entry is a `session.header` pill, not a bottom bar.** The timeline's
-  title row lays slot items from different plugins side by side; the host
-  stacks `window.bottom` items. The pill shows the total note count
-  (`NotesApi.count`), refreshed on mount, on window focus and every 60s (the
-  plugin publishes no GUI events), and renders nothing for a cached timeline.
-- **The overlay rides the pill's slot item and is portaled.** It is
-  `position: fixed`, so it covers the window, but it must render through a
-  `Portal` to `document.body`: the session header is inside the app's stacking
-  context and the composer draws above it (z-index and the composer fade would
-  cut the modal). Do not add a `window.bottom` item for it.
+- **The entry is a `session.location.menu` item, not a bottom bar.** The host
+  mounts that slot inside the project/location menu, after its location
+  details, and only while the menu is open; render rows with `ctx.ui.MenuItem`
+  so they match the host's. The entry shows no counter — the count machinery
+  (`NotesApi.count` refresh timer) died with the old titlebar pill.
+- **The overlay mounts on `window.bottom` and is portaled.** The menu slot
+  unmounts when the menu closes, so the overlay cannot ride the entry; the
+  `window.bottom` slot is a single, always-mounted instance that the host
+  stacks across plugins. It is `position: fixed`, so it covers the window,
+  but it must render through a `Portal` to `document.body`: the app's stacking
+  context and the composer would otherwise cut the modal (z-index and the
+  composer fade).
 - **The panel is scoped to the routed project.** It lists only notes with
   `scope === "project"` whose `projects` include the session's project path;
   global/machine notes live in the global overlay. The panel therefore has no
