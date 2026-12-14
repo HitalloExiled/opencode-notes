@@ -291,9 +291,6 @@
         /* Destructive icon buttons (delete/retract) in a row of ghost buttons. */
         .notes-actions .is-danger:hover { color: var(--v2-state-fg-danger); }
 
-        /* Overlay head left group: the server selector + the settings gear. */
-        .notes-overlay-head-left { display: flex; align-items: center; gap: 8px; }
-
         /* Injection settings dialog: fixed over the overlay (its scrim sits above
            the overlay's — z-index 46 > 45 — and stays below the host's dialogs
            at 50+). Rendered as a sibling of the overlay inside the portal. */

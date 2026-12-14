@@ -15,10 +15,11 @@
  * sidebar area, clicking it closes the overlay, and the modal keeps filling
  * the main column. It is ours, not `ctx.ui.Dialog`.
  *
- * The overlay head also carries the injection-settings gear: a fixed dialog
- * (a sibling of the overlay, above its scrim) that edits the injection config
- * (`note_settings` in the DB, served over `NotesRpc`) — the global pinned cap,
- * the project cap with per-project overrides, the index size and the block cap.
+ * The injection-settings gear rides the body header (right after "New note")
+ * and opens a fixed dialog (a sibling of the overlay, above its scrim) that
+ * edits the injection config (`note_settings` in the DB, served over
+ * `NotesRpc`): the global pinned cap, the project cap with per-project
+ * overrides, the index size and the block cap.
  */
 
 import { createSignal, For, onMount, Show, type Accessor } from "solid-js"
@@ -110,27 +111,22 @@ function NotesModal(props: { onClose: () => void }) {
         header={
           /* Canonical selector spot: overlay head left, close right — the
               same layout the plans overlay uses. No visible title; the modal
-              keeps its accessible name via aria-label. */
-          <div class="notes-overlay-head-left">
-            <ServerSelect
-              label={t("serverSelect.label")}
-              selection={selection}
-              fallback={t("server.fallback")}
-              class="notes-server-select"
-            />
-            <ctx.ui.Tooltip value={t("settings.open")}>
-              <ctx.ui.IconButton
-                icon="settings-gear"
-                label={t("settings.open")}
-                variant="ghost-muted"
-                size="small"
-                onClick={() => setSettingsOpen(true)}
-              />
-            </ctx.ui.Tooltip>
-          </div>
+              keeps its accessible name via aria-label. The settings gear rides
+              the body header (right after "New note"), not this row. */
+          <ServerSelect
+            label={t("serverSelect.label")}
+            selection={selection}
+            fallback={t("server.fallback")}
+            class="notes-server-select"
+          />
         }
       >
-        <NotesBody visible={() => true} mode="modal" server={selection.server} />
+        <NotesBody
+          visible={() => true}
+          mode="modal"
+          server={selection.server}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
       </OverlayModal>
       <Show when={settingsOpen()}>
         <NotesSettingsDialog onClose={() => setSettingsOpen(false)} server={selection.server} />

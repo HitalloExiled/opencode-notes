@@ -123,6 +123,8 @@ export function NotesBody(props: {
   mode?: "panel" | "modal"
   /** Data origin: the server whose notes.db this surface reads and writes. */
   server: Accessor<ServerRef | undefined>
+  /** Opens the injection-settings dialog; only the global overlay passes it. */
+  onOpenSettings?: (() => void) | undefined
 }) {
   const ctx = usePlugin()
   const modal = () => props.mode === "modal"
@@ -1009,6 +1011,18 @@ export function NotesBody(props: {
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
         </ctx.ui.Button>
+        {/* Settings gear: global surface only — the overlay passes onOpenSettings. */}
+        <Show when={props.onOpenSettings}>
+          <ctx.ui.Tooltip value={t("settings.open")}>
+            <ctx.ui.IconButton
+              icon="settings-gear"
+              label={t("settings.open")}
+              variant="ghost-muted"
+              size="small"
+              onClick={() => props.onOpenSettings?.()}
+            />
+          </ctx.ui.Tooltip>
+        </Show>
       </header>
 
       <div class="notes-search-row">
