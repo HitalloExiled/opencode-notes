@@ -21,7 +21,7 @@ import { hostname, userInfo } from "node:os";
 
 import { Plugin } from "@opencode/plugin";
 
-import { getStore, notesForInjection, type Db, type NoteRow } from "./store.js";
+import { getInjectionSettings, getStore, notesForInjection, type Db, type InjectionSettings, type NoteRow } from "./store.js";
 
 type Definition = Parameters<typeof Plugin.define>[0];
 export type PluginContext = Parameters<Definition["setup"]>[0];
@@ -45,11 +45,21 @@ export type PinnedInfo = {
 type State = {
   directory?: string | undefined;
   block?: string | undefined;
-  pinned?: PinnedInfo[] | undefined;
+  pinned?: PinnedSnapshot | undefined;
+};
+
+export type PinnedSnapshot = {
+  pinned: PinnedInfo[];
+  /**
+   * Stable identity of the resolved injection config (global cap, effective
+   * project cap, index and block max), so a config change re-renders open
+   * sessions even when the pinned slice itself does not change.
+   */
+  limitsKey: string;
 };
 
 export type NotesLoader = (directory?: string | undefined) => Promise<string | undefined>;
-export type PinnedLoader = (directory?: string | undefined) => Promise<PinnedInfo[] | undefined>;
+export type PinnedLoader = (directory?: string | undefined) => Promise<PinnedSnapshot | undefined>;
 export type PinnedNotifier = (input: {
   sessionID: string;
   text: string;
@@ -74,29 +84,11 @@ export function createRuntime(
   return { sessions: new Map(), load, pinned: options.pinned, notify: options.notify };
 }
 
-/* ------------------------------------------------------------------ */
-/* Configuration                                                       */
-/* ------------------------------------------------------------------ */
-
-function envInt(name: string, fallback: number, min: number): number {
-  const value = Number(process.env[name] ?? String(fallback));
-  return Number.isFinite(value) && value >= min ? Math.floor(value) : fallback;
-}
-
-/** NOTES_INJECT: how many pinned notes to inject ("0" disables the list). */
-export function notesInjectLimit(): number {
-  return envInt("NOTES_INJECT", 12, 0);
-}
-
-/** NOTES_INDEX: how many note titles to show in the index ("0" disables it). */
-export function notesIndexLimit(): number {
-  return envInt("NOTES_INDEX", 6, 0);
-}
-
-/** NOTES_INJECT_MAX: character cap for the whole `<notes-context>` block. */
-export function notesInjectMax(): number {
-  return envInt("NOTES_INJECT_MAX", 6000, 501);
-}
+/*
+ * Injection limits live in the notes DB (`note_settings`, see `store.ts`),
+ * not in env vars: the GUI's global notes screen edits them over RPC, and
+ * every render reads them through `getInjectionSettings`.
+ */
 
 /* ------------------------------------------------------------------ */
 /* Scope                                                               */
@@ -221,27 +213,72 @@ function scopedNotes(db: Db, directory: string | undefined, host: string[]): Not
   return notesForInjection(db).filter((note) => noteInScope(note, directory, host));
 }
 
-/** The pinned slice that actually enters `<notes-context>` (scope + NOTES_INJECT cap). */
-function pinnedNotes(scoped: readonly NoteRow[]): NoteRow[] {
-  return scoped.filter(isPinned).slice(0, notesInjectLimit());
+/** The scope kind of a note: `project` groups separately, everything else is global. */
+function scopeKind(note: NoteRow): string {
+  return (note.scope ?? "").trim().split(":")[0]?.toLowerCase() ?? "";
 }
 
 /**
- * The pinned notes a session injects, in render order. Used by the hook to
- * notice when a pin/unpin changes this session's `<notes-context>`.
+ * The project cap in effect for a session directory: the most specific
+ * per-project override whose path contains the directory, else the default.
+ */
+function projectLimitFor(limits: InjectionSettings, directory: string | undefined): number {
+  if (!directory) return limits.project;
+  let best: { path: string; limit: number } | undefined;
+  for (const [path, limit] of limits.overrides) {
+    if (isInsideProject(directory, path) && (best === undefined || path.length > best.path.length)) {
+      best = { path, limit };
+    }
+  }
+  return best ? best.limit : limits.project;
+}
+
+/** Stable identity of the resolved config for a directory (see PinnedSnapshot). */
+function limitsKey(limits: InjectionSettings, directory: string | undefined): string {
+  return `g:${limits.global}:p:${projectLimitFor(limits, directory)}:i:${limits.index}:m:${limits.max}`;
+}
+
+/**
+ * The pinned slice that actually enters `<notes-context>`: the global group
+ * (`all`/`machine` scopes) is capped by `limits.global`, the project group by
+ * the effective project cap. Render order: global group first, then project
+ * group, each newest first.
+ */
+function pinnedNotes(
+  scoped: readonly NoteRow[],
+  limits: InjectionSettings,
+  directory: string | undefined,
+): NoteRow[] {
+  const pinned = scoped.filter(isPinned);
+  const global = pinned.filter((note) => scopeKind(note) !== "project").slice(0, limits.global);
+  const project = pinned
+    .filter((note) => scopeKind(note) === "project")
+    .slice(0, projectLimitFor(limits, directory));
+  return [...global, ...project];
+}
+
+/**
+ * The pinned notes a session injects, in render order, plus the identity of
+ * the config that produced them. Used by the hook to notice when a pin/unpin
+ * or a config change alters this session's `<notes-context>`.
  */
 export function pinnedForSession(
   db: Db,
   directory: string | undefined,
   host: string[] = machineIdentifiers(),
-): PinnedInfo[] {
-  return pinnedNotes(scopedNotes(db, directory, host)).map((note) => ({
-    id: note.id,
-    title: note.title,
-    timestamp: note.timestamp,
-    verifiedAt: note.verified_at ?? undefined,
-    disputedAt: note.disputed_at ?? undefined,
-  }));
+): PinnedSnapshot {
+  const limits = getInjectionSettings(db);
+  const pinned = pinnedNotes(scopedNotes(db, directory, host), limits, directory);
+  return {
+    pinned: pinned.map((note) => ({
+      id: note.id,
+      title: note.title,
+      timestamp: note.timestamp,
+      verifiedAt: note.verified_at ?? undefined,
+      disputedAt: note.disputed_at ?? undefined,
+    })),
+    limitsKey: limitsKey(limits, directory),
+  };
 }
 
 /**
@@ -256,14 +293,14 @@ export function renderNotesBlock(
   const scoped = scopedNotes(db, directory, host);
   if (scoped.length === 0) return undefined;
 
-  const pinned = pinnedNotes(scoped);
-  const indexLimit = notesIndexLimit();
+  const limits = getInjectionSettings(db);
+  const pinned = pinnedNotes(scoped, limits, directory);
   const indexNotes =
-    indexLimit === 0
+    limits.index === 0
       ? []
       : scoped
           .filter((note) => !isPinned(note))
-          .slice(0, indexLimit);
+          .slice(0, limits.index);
 
   const parts = ["<notes-context>"];
   if (pinned.length > 0) {
@@ -271,7 +308,7 @@ export function renderNotesBlock(
   }
   if (indexNotes.length > 0) {
     parts.push(renderIndex(indexNotes, categorySummary(scoped), scoped.length, pinned.length));
-  } else if (indexLimit !== 0) {
+  } else if (limits.index !== 0) {
     parts.push(categorySummary(scoped));
   }
   parts.push(
@@ -279,7 +316,7 @@ export function renderNotesBlock(
     "To inject a durable fact in future sessions, pin it: notes.pin <id>.",
     "</notes-context>",
   );
-  return clipBlock(parts.join("\n\n"), notesInjectMax());
+  return clipBlock(parts.join("\n\n"), limits.max);
 }
 
 /** Opens the store and renders the block (`$NOTES_DB` is honored by `getStore`). */
@@ -290,7 +327,7 @@ export async function buildNotesBlock(directory: string | undefined): Promise<st
 }
 
 /** Opens the store and reads this session's pinned slice (change detection). */
-export async function buildPinnedInfo(directory: string | undefined): Promise<PinnedInfo[] | undefined> {
+export async function buildPinnedInfo(directory: string | undefined): Promise<PinnedSnapshot | undefined> {
   const { store } = await getStore();
   if (!store) return undefined;
   return pinnedForSession(store.db, directory);
@@ -305,7 +342,7 @@ export const NOTES_ROUTING_RULE =
   "- Read before acting. On a project with documented history, and before diagnosing a non-trivial error, search curated notes first: notes.search with 2-4 keywords (the topic, the error text). For a specific hit, notes.view <id>.\n" +
   "- Record durable knowledge in the SAME turn: a solved non-trivial problem as #problem (Symptom, Cause, Solution), a decision or non-obvious configuration as #decision/#config. Search with notes.search before adding to avoid duplicates.\n" +
   "- After relying on a note, confirm it (notes.confirm) — or notes.dispute it with the reason when it looks wrong. Do not silently ignore a bad note.\n" +
-  "- PIN (MANDATORY) any durable environment/config/decision fact that a future session needs up front: right after notes.add, call notes.pin <id> in the SAME turn. Keep the pinned set lean (NOTES_INJECT quota, 12 by default) and call notes.unpin when a pinned note stops being relevant.\n" +
+  "- PIN (MANDATORY) any durable environment/config/decision fact that a future session needs up front: right after notes.add, call notes.pin <id> in the SAME turn. Keep the pinned set lean (the injection quota applies; it is configured in the notes screen) and call notes.unpin when a pinned note stops being relevant.\n" +
   "- Validate user assertions: a new durable fact is recorded; a claim that contradicts a stored note is a conflict to surface, and live state is verified in the world; the current session outranks older notes.";
 
 /* ------------------------------------------------------------------ */
@@ -324,14 +361,18 @@ async function sessionDirectory(ctx: PluginContext, sessionID: string): Promise<
 }
 
 /**
- * Stable identity of the injected pinned slice. A pin/unpin changes the ids;
- * an update to a pinned note changes its timestamp/status, which is enough to
- * rebuild the block even when the notice has nothing to report.
+ * Stable identity of the injected pinned slice plus the resolved config that
+ * produced it. A pin/unpin changes the ids; an update to a pinned note changes
+ * its timestamp/status; a config change changes the limits key — any of them
+ * is enough to rebuild the block even when the notice has nothing to report.
  */
-function pinnedSignature(notes: readonly PinnedInfo[]): string {
-  return notes
-    .map((note) => `${note.id}:${note.timestamp}:${note.verifiedAt ?? ""}:${note.disputedAt ?? ""}`)
-    .join("|");
+function snapshotSignature(snapshot: PinnedSnapshot): string {
+  return [
+    snapshot.limitsKey,
+    ...snapshot.pinned.map(
+      (note) => `${note.id}:${note.timestamp}:${note.verifiedAt ?? ""}:${note.disputedAt ?? ""}`,
+    ),
+  ].join("|");
 }
 
 /**
@@ -356,10 +397,11 @@ export function renderPinnedChange(
 
 /**
  * Appends the notes block (once per session, byte-stable) and its routing rule.
- * Between requests it also re-renders when this session's pinned slice changes
- * and notifies the agent through a synthetic message — so a pin made from the
- * panel, a tool or `/pin` is reflected immediately instead of only in the next
- * session. Never throws: a broken database must not break the agent loop.
+ * Between requests it also re-renders when this session's pinned slice or the
+ * injection config changes, and notifies the agent through a synthetic message
+ * — so a pin made from the panel, a tool or `/pin`, or a limit changed in the
+ * notes screen, is reflected immediately instead of only in the next session.
+ * Never throws: a broken database must not break the agent loop.
  */
 export async function onContext(
   ctx: PluginContext,
@@ -371,7 +413,7 @@ export async function onContext(
     const pinned = runtime.pinned
       ? await runtime.pinned(directory).catch(() => undefined)
       : undefined;
-    const signature = pinned === undefined ? undefined : pinnedSignature(pinned);
+    const signature = pinned === undefined ? undefined : snapshotSignature(pinned);
 
     let state = runtime.sessions.get(event.sessionID);
     if (!state || state.directory !== directory) {
@@ -379,15 +421,16 @@ export async function onContext(
       runtime.sessions.set(event.sessionID, state);
     } else {
       const current = state;
+      const previousSnapshot = current.pinned ?? { pinned: [], limitsKey: "" };
       if (
         runtime.pinned &&
         pinned !== undefined &&
-        signature !== pinnedSignature(current.pinned ?? [])
+        signature !== snapshotSignature(previousSnapshot)
       ) {
-        const previous = current.pinned ?? [];
-        const nextIds = new Set(pinned.map((note) => note.id));
+        const previous = previousSnapshot.pinned;
+        const nextIds = new Set(pinned.pinned.map((note) => note.id));
         const previousIds = new Set(previous.map((note) => note.id));
-        const added = pinned.filter((note) => !previousIds.has(note.id));
+        const added = pinned.pinned.filter((note) => !previousIds.has(note.id));
         const removed = previous.filter((note) => !nextIds.has(note.id));
 
         current.block = await runtime.load(directory).catch(() => current.block);

@@ -12,11 +12,14 @@ const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
   addNote,
+  getInjectionSettings,
   initSchema,
   normalizeCategory,
   normalizeScope,
   noteHistory,
   parseScope,
+  setInjectionLimits,
+  setInjectionSetting,
   updateNote,
   type NoteRow,
 } from "../src/store";
@@ -114,16 +117,18 @@ describe("parseScope / normalizeScope (scope type; legacy 'project:X' still pars
 /* ------------------------------------------------------------------ */
 
 describe("MIGRATION_007 (categories without '#')", () => {
-  test("legacy '#'-prefixed rows are stripped on upgrade (v6 -> v9)", async () => {
+  test("legacy '#'-prefixed rows are stripped on upgrade (v6 -> v10)", async () => {
     const db = emptyDb();
-    initSchema(db); // full schema, v9
+    initSchema(db); // full schema, v10
 
-    // Rewind to the legacy state a v6 DB would have: v9 differs from v6 by
-    // migrations 007 (category rewrite), 008 (scope type + index) and 009
-    // (join tables). Only the two join tables are schema-level, so dropping
-    // them lands exactly on v6 (006's `idx_notes_scope` survives both).
+    // Rewind to the legacy state a v6 DB would have: v10 differs from v6 by
+    // migrations 007 (category rewrite), 008 (scope type + index), 009
+    // (join tables) and 010 (note_settings). 009's and 010's tables are purely
+    // additive, so dropping them lands exactly on v6 (006's `idx_notes_scope`
+    // survives all of them).
     db.prepare("DROP TABLE IF EXISTS note_projects").run();
     db.prepare("DROP TABLE IF EXISTS note_revision_projects").run();
+    db.prepare("DROP TABLE IF EXISTS note_settings").run();
     db.prepare("PRAGMA user_version = 6").run();
     db.prepare(
       "INSERT INTO notes (timestamp, category, tags, scope, title, content, author) VALUES (?, ?, ?, ?, ?, ?, NULL)"
@@ -132,7 +137,7 @@ describe("MIGRATION_007 (categories without '#')", () => {
       "INSERT INTO note_revisions (note_id, revised_at, timestamp, category, tags, title, content) VALUES (?, ?, ?, ?, ?, ?, ?)"
     ).run(1, "2020-01-02 00:00:00", "2020-01-01 00:00:00", "#config", "", "t", "c");
 
-    // Re-open (upgrade): migrations 007, 008 and 009 run; 007 must strip the
+    // Re-open (upgrade): migrations 007, 008, 009 and 010 run; 007 must strip the
     // prefix in place.
     initSchema(db);
 
@@ -142,8 +147,8 @@ describe("MIGRATION_007 (categories without '#')", () => {
     expect(
       (db.prepare("SELECT category FROM note_revisions WHERE id = 1").get() as { category?: string }).category,
     ).toBe("config");
-    // A v6 database upgrades through 007, 008 and 009 in one open -> v9.
-    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(9);
+    // A v6 database upgrades through 007, 008, 009 and 010 in one open -> v10.
+    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(10);
     // 008 also rewrites the seeded scopes (global -> all, etc.).
     expect((db.prepare("SELECT scope FROM notes WHERE id = 1").get() as { scope?: string }).scope).toBe("all");
   });
@@ -151,7 +156,7 @@ describe("MIGRATION_007 (categories without '#')", () => {
   test("plain categories and plain writes survive untouched", async () => {
     const db = emptyDb();
     initSchema(db);
-    initSchema(db); // idempotent, already at v9
+    initSchema(db); // idempotent, already at v10
 
     const res = addNote(db, {
       category: "problem",
@@ -172,12 +177,13 @@ describe("MIGRATION_007 (categories without '#')", () => {
 // then seeds the legacy `scope` values a v6-era app would have written.
 function legacyV7Db(): any {
   const db = emptyDb();
-  initSchema(db); // v9 schema
-  // Rewind to the shape a v7 database has. v9 differs from v7 only by the two
-  // join tables (009 created them); the v8 `project` column is absent in both
-  // v7 and v9, and `idx_notes_scope` is present in both.
+  initSchema(db); // v10 schema
+  // Rewind to the shape a v7 database has. v10 differs from v7 by 009's join
+  // tables and 010's note_settings (both purely additive), so dropping them
+  // lands exactly on v7; `idx_notes_scope` is present in both.
   db.prepare("DROP TABLE IF EXISTS note_projects").run();
   db.prepare("DROP TABLE IF EXISTS note_revision_projects").run();
+  db.prepare("DROP TABLE IF EXISTS note_settings").run();
   db.prepare("PRAGMA user_version = 7").run();
   db.prepare(
     "INSERT INTO notes (timestamp, category, tags, scope, title, content) VALUES (?, ?, ?, ?, ?, ?)"
@@ -229,12 +235,12 @@ function legacyV7Db(): any {
 }
 
 describe("MIGRATION_008 + 009 (scope type, project column -> join tables)", () => {
-  test("legacy scope values are rewritten on upgrade (v7 -> v9)", async () => {
+  test("legacy scope values are rewritten on upgrade (v7 -> v10)", async () => {
     const db = legacyV7Db();
 
     // Re-open (upgrade): 008 rewrites scopes and fills the legacy `project`
     // column; 009 backfills it into the join tables, drops the column, and
-    // lands on v9.
+    // 010 adds the settings table — landing on v10.
     initSchema(db);
 
     const row = (id: number) =>
@@ -260,7 +266,7 @@ describe("MIGRATION_008 + 009 (scope type, project column -> join tables)", () =
     const rev = join("note_revision_projects", "revision_id", 1);
     expect(rev).toEqual(["opencode-tools"]);
 
-    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(9);
+    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(10);
 
     // 009 dropped the composite index and restored the scope-only one.
     const indexes = db
@@ -271,11 +277,11 @@ describe("MIGRATION_008 + 009 (scope type, project column -> join tables)", () =
     expect(names).not.toContain("idx_notes_scope_project");
   });
 
-  test("re-opening an already-v9 database is idempotent", async () => {
+  test("re-opening an upgraded database is idempotent", async () => {
     const db = legacyV7Db();
     initSchema(db);
     initSchema(db);
-    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(9);
+    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(10);
   });
 
   test("v9-structure DB with a stale user_version=8 re-opens cleanly (009 no-op)", async () => {
@@ -318,9 +324,9 @@ describe("MIGRATION_008 + 009 (scope type, project column -> join tables)", () =
       (db.prepare("SELECT COUNT(*) AS c FROM note_projects").get() as { c: number }).c
     ).toBe(1);
 
-    // Version stamped to the latest (9).
+    // Version stamped to the latest (10).
     expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(
-      9,
+      10,
     );
   });
 });
@@ -457,5 +463,109 @@ describe("updateNote (scope + projects)", () => {
     const first = history!.revisions[0]!;
     expect(first.scope).toBe("project");
     expect(first.projects).toEqual(["/old/path", "/other/path"]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* migration 010 (note_settings) + injection settings helpers          */
+/* ------------------------------------------------------------------ */
+
+describe("note_settings (migration 010) + injection settings", () => {
+  test("a fresh schema has the settings table and the defaults", () => {
+    const db = emptyDb();
+    initSchema(db);
+    const settings = getInjectionSettings(db);
+    expect(settings.global).toBe(12);
+    expect(settings.project).toBe(12);
+    expect(settings.index).toBe(6);
+    expect(settings.max).toBe(6000);
+    expect(settings.overrides.size).toBe(0);
+  });
+
+  test("pre-v10 databases upgrade: the table is created and the version stamped", () => {
+    const db = emptyDb();
+    initSchema(db);
+    // Simulate a v9 database: no settings table, stale stamp.
+    db.prepare("DROP TABLE IF EXISTS note_settings").run();
+    db.prepare("PRAGMA user_version = 9").run();
+    initSchema(db);
+    expect((db.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version).toBe(10);
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
+    ).map((t) => t.name);
+    expect(tables).toContain("note_settings");
+  });
+
+  test("setInjectionSetting upserts and getInjectionSettings reads it back", () => {
+    const db = emptyDb();
+    initSchema(db);
+    expect(setInjectionSetting(db, "inject.global", 5).ok).toBe(true);
+    expect(setInjectionSetting(db, "inject.global", 7).ok).toBe(true); // upsert, no duplicate
+    expect(getInjectionSettings(db).global).toBe(7);
+  });
+
+  test("invalid values are rejected", () => {
+    const db = emptyDb();
+    initSchema(db);
+    expect(setInjectionSetting(db, "inject.global", -1).ok).toBe(false);
+    expect(setInjectionSetting(db, "inject.index", 1.5).ok).toBe(false);
+    expect(setInjectionSetting(db, "inject.max", 500).ok).toBe(false); // below the floor
+    expect(setInjectionSetting(db, "inject.max", 501).ok).toBe(true); // floor itself is valid
+    expect(setInjectionSetting(db, "inject.nope", 1).ok).toBe(false); // unknown key
+    expect(setInjectionSetting(db, "inject.project:relative/path", 1).ok).toBe(false); // not absolute
+    expect(setInjectionSetting(db, "inject.project:/abs/path", 3).ok).toBe(true);
+  });
+
+  test("per-project overrides read back through getInjectionSettings", () => {
+    const db = emptyDb();
+    initSchema(db);
+    setInjectionSetting(db, "inject.project:/a", 2);
+    setInjectionSetting(db, "inject.project:/b", 4);
+    const settings = getInjectionSettings(db);
+    expect(settings.overrides.get("/a")).toBe(2);
+    expect(settings.overrides.get("/b")).toBe(4);
+  });
+
+  test("setInjectionLimits replaces the whole config, overrides included", () => {
+    const db = emptyDb();
+    initSchema(db);
+    expect(
+      setInjectionLimits(db, {
+        global: 5,
+        project: 8,
+        index: 2,
+        max: 1200,
+        overrides: [{ project: "/a", limit: 3 }],
+      }).ok,
+    ).toBe(true);
+    let settings = getInjectionSettings(db);
+    expect(settings.global).toBe(5);
+    expect(settings.project).toBe(8);
+    expect(settings.index).toBe(2);
+    expect(settings.max).toBe(1200);
+    expect(settings.overrides.get("/a")).toBe(3);
+
+    // Second write: an override absent from the input is deleted (wholesale).
+    expect(
+      setInjectionLimits(db, {
+        global: 6,
+        project: 6,
+        index: 3,
+        max: 1300,
+        overrides: [{ project: "/b", limit: 1 }],
+      }).ok,
+    ).toBe(true);
+    settings = getInjectionSettings(db);
+    expect(settings.overrides.has("/a")).toBe(false);
+    expect(settings.overrides.get("/b")).toBe(1);
+  });
+
+  test("setInjectionLimits validates before writing (failure keeps the old config)", () => {
+    const db = emptyDb();
+    initSchema(db);
+    setInjectionLimits(db, { global: 5, project: 8, index: 2, max: 1200, overrides: [] });
+    const bad = setInjectionLimits(db, { global: 5, project: 8, index: 2, max: 100, overrides: [] });
+    expect(bad.ok).toBe(false);
+    expect(getInjectionSettings(db).max).toBe(1200);
   });
 });

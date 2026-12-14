@@ -60,3 +60,37 @@ test("writes land in the server's notes.db and read back over RPC", async () => 
   const detail = await api.detail(id)
   expect(detail?.note.id).toBe(id)
 })
+
+test("getLimits returns the defaults and setLimits round-trips the whole config", async () => {
+  const api = handlers()
+  expect(await api.getLimits()).toEqual({ global: 12, project: 12, overrides: [], index: 6, max: 6000 })
+  const saved = await api.setLimits({
+    global: 5,
+    project: 8,
+    overrides: [{ project: "/some/path/agent-toolbelt", limit: 3 }],
+    index: 2,
+    max: 1200,
+  })
+  expect(saved).toEqual({
+    global: 5,
+    project: 8,
+    overrides: [{ project: "/some/path/agent-toolbelt", limit: 3 }],
+    index: 2,
+    max: 1200,
+  })
+  expect(await api.getLimits()).toEqual(saved)
+})
+
+test("setLimits rejects an invalid value and keeps the saved config", async () => {
+  const api = handlers()
+  const saved = await api.setLimits({ global: 5, project: 8, overrides: [], index: 2, max: 1200 })
+  let thrown: unknown
+  try {
+    await api.setLimits({ global: 5, project: 8, overrides: [], index: 2, max: 100 })
+  } catch (e) {
+    thrown = e
+  }
+  expect(thrown).toBeInstanceOf(Error)
+  expect((thrown as Error).message).toContain("inválido")
+  expect(await api.getLimits()).toEqual(saved)
+})
