@@ -15,10 +15,10 @@
  * sidebar area, clicking it closes the overlay, and the modal keeps filling
  * the main column. It is ours, not `ctx.ui.Dialog`.
  *
- * The injection-settings gear rides the body header (right after "New note")
- * and opens a fixed dialog (a sibling of the overlay, above its scrim) that
- * edits the injection config (`note_settings` in the DB, served over
- * `NotesRpc`): the global pinned cap, the project cap with per-project
+ * The injection-settings text button rides the body header (right after
+ * "New note") and opens a fixed dialog (a sibling of the overlay, above its
+ * scrim) that edits the injection config (`note_settings` in the DB, served
+ * over `NotesRpc`): the global pinned cap, the project cap with per-project
  * overrides, the index size and the block cap.
  */
 
@@ -111,7 +111,7 @@ function NotesModal(props: { onClose: () => void }) {
         header={
           /* Canonical selector spot: overlay head left, close right — the
               same layout the plans overlay uses. No visible title; the modal
-              keeps its accessible name via aria-label. The settings gear rides
+              keeps its accessible name via aria-label. The settings button rides
               the body header (right after "New note"), not this row. */
           <ServerSelect
             label={t("serverSelect.label")}
@@ -154,8 +154,8 @@ type SettingsForm = {
 /**
  * Edits the injection config over `NotesRpc` (`getLimits`/`setLimits`), bound
  * to the overlay's selected server. The four scalar caps plus the per-project
- * overrides (replaced wholesale on save). Opened from the overlay head gear;
- * the scrim click closes it, the overlay's Escape closes everything (same as
+ * overrides (replaced wholesale on save). Opened from the header's settings
+ * button; the scrim click closes it, the overlay's Escape closes everything (same as
  * the note form).
  */
 function NotesSettingsDialog(props: {

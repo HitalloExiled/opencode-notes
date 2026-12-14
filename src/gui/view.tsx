@@ -1011,17 +1011,15 @@ export function NotesBody(props: {
         <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={openAdd}>
           {t("newNote")}
         </ctx.ui.Button>
-        {/* Settings gear: global surface only — the overlay passes onOpenSettings. */}
+        {/* Settings: global surface only — the overlay passes onOpenSettings. */}
         <Show when={props.onOpenSettings}>
-          <ctx.ui.Tooltip value={t("settings.open")}>
-            <ctx.ui.IconButton
-              icon="settings-gear"
-              label={t("settings.open")}
-              variant="ghost-muted"
-              size="small"
-              onClick={() => props.onOpenSettings?.()}
-            />
-          </ctx.ui.Tooltip>
+          <ctx.ui.Button
+            size="small"
+            variant="ghost-muted"
+            onClick={() => props.onOpenSettings?.()}
+          >
+            {t("settings.button")}
+          </ctx.ui.Button>
         </Show>
       </header>
 
