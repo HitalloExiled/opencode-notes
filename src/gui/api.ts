@@ -13,6 +13,7 @@ import type {
   AddInput,
   DeleteInput,
   DisputeInput,
+  Limits,
   ListOptions,
   Note,
   NoteDetail,
@@ -20,6 +21,7 @@ import type {
   RestoreInput,
   RetractInput,
   SearchInput,
+  SetLimitsInput,
   Status,
   UpdateInput,
 } from "./contract"
@@ -29,6 +31,7 @@ import {
   confirmNote,
   deleteNote,
   disputeNote,
+  getInjectionSettings,
   getStore,
   listNotes,
   noteHistory,
@@ -37,10 +40,12 @@ import {
   restoreNote,
   retractNote,
   searchNotes,
+  setInjectionLimits,
   unpinNote,
   updateNote,
   viewNote,
   type Db,
+  type InjectionSettings,
   type NoteRow,
   type RevisionRow,
 } from "../store.js"
@@ -112,6 +117,15 @@ const failure = (error: string): NoteResult => ({ ok: false, error })
 const fromWrite = (r: { ok: true; note: NoteRow } | { ok: false; error: string }): NoteResult =>
   r.ok ? { ok: true, note: toNote(r.note) } : failure(r.error)
 
+/** Maps the store's injection settings to the contract shape (JSON-clean). */
+const toLimits = (settings: InjectionSettings): Limits => ({
+  global: settings.global,
+  project: settings.project,
+  overrides: [...settings.overrides].map(([project, limit]) => ({ project, limit })),
+  index: settings.index,
+  max: settings.max,
+})
+
 /** The handler surface the RPC serves (the `NotesRpc` body). */
 export type NotesApiImpl = {
   whoami: () => Promise<string>
@@ -130,6 +144,8 @@ export type NotesApiImpl = {
   unpin: (id: number) => Promise<NoteResult>
   restore: (input: RestoreInput) => Promise<NoteResult>
   delete: (input: DeleteInput) => Promise<NoteResult>
+  getLimits: () => Promise<Limits>
+  setLimits: (input: SetLimitsInput) => Promise<Limits>
 }
 
 /**
@@ -199,5 +215,14 @@ export function createNotesApi(deps: NotesApiDeps = {}): NotesApiImpl {
       fromWrite(restoreNote(await requireDb(), input.id, input.revisionId)),
 
     delete: async (input: DeleteInput): Promise<NoteResult> => fromWrite(deleteNote(await requireDb(), input.id)),
+
+    getLimits: async (): Promise<Limits> => toLimits(getInjectionSettings(await requireDb())),
+
+    setLimits: async (input: SetLimitsInput): Promise<Limits> => {
+      const db = await requireDb()
+      const result = setInjectionLimits(db, input)
+      if (!result.ok) throw new Error(result.error)
+      return toLimits(getInjectionSettings(db))
+    },
   }
 }

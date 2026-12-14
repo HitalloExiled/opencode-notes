@@ -77,7 +77,7 @@ registrar notas.
    o hook `compaction` reenvia o mesmo bloco em cache + a regra, para o request
    de compactação reaproveitar o prefixo em vez de re-prefilar tudo;
    quando uma nota fixada entra ou sai do conjunto injetado da sessão (pin,
-   unpin, retirada ou mudança de escopo), o bloco é re-renderizado e o agente
+   unpin, retirada, mudança de escopo ou mudança de config), o bloco é re-renderizado e o agente
    recebe uma mensagem sintética avisando da mudança. O plugin `memory` não lê
    `notes.db` nem menciona notas.
 
@@ -86,9 +86,27 @@ registrar notas.
 | Variável | Efeito | Default |
 |---|---|---|
 | `NOTES_DB` | caminho do banco (útil para trabalho isolado) | `$XDG_DATA_HOME/opencode/memory/notes.db` |
-| `NOTES_INJECT` | quantas notas fixadas injetar no `<notes-context>` (`0` desliga a lista) | `12` |
-| `NOTES_INDEX` | quantos títulos mostrar no índice do bloco (`0` desliga) | `6` |
-| `NOTES_INJECT_MAX` | teto de caracteres do bloco `<notes-context>` | `6000` |
+
+## Configuração de injeção
+
+Os limites de injeção do `<notes-context>` não são env vars: são configurados
+na tela global de notas (engrenagem no header do overlay) e salvos na tabela
+`note_settings` do banco. Cada sessão resolve a config do seu escopo:
+
+| Config | Efeito | Default |
+|---|---|---|
+| Notas globais (`inject.global`) | cota de notas fixadas de escopo global/máquina (`0` desliga o grupo) | `12` |
+| Notas de projeto (`inject.project`) | cota default de notas fixadas de escopo projeto (`0` desliga o grupo) | `12` |
+| Overrides por projeto (`inject.project:<caminho>`) | cota de um projeto específico; o caminho mais específico vence o default | — |
+| Títulos do índice (`inject.index`) | quantos títulos o índice lista (`0` desliga) | `6` |
+| Tamanho do bloco (`inject.max`) | teto de caracteres do bloco (mínimo `501`) | `6000` |
+
+Mudar a config reflete imediatamente nas sessões abertas: o hook compara a
+config resolvida da sessão a cada request e re-renderiza o bloco quando ela
+muda; se a mudança faz uma nota entrar ou sair do conjunto injetado, o agente
+recebe uma mensagem sintética avisando. O bloco permanece byte-estável entre
+requests (o cache de prefixo é preservado — o `compaction` reenvia o mesmo
+bloco em cache + a regra).
 
 ## Comandos
 

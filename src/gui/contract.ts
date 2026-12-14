@@ -150,6 +150,29 @@ export type DeleteInput = {
   id: number
 }
 
+/** One per-project override: an absolute project path and its pinned-note cap. */
+export type ProjectOverride = {
+  project: string
+  limit: number
+}
+
+/**
+ * The injection config (replaces the old `NOTES_INJECT`/`NOTES_INDEX`/
+ * `NOTES_INJECT_MAX` env vars): the pinned-note cap for global scopes, the
+ * default cap for project scopes plus per-project overrides, how many index
+ * titles are listed, and the character cap for the whole block.
+ */
+export type Limits = {
+  global: number
+  project: number
+  overrides: readonly ProjectOverride[]
+  index: number
+  max: number
+}
+
+/** The whole config in one write: overrides are replaced wholesale. */
+export type SetLimitsInput = Limits
+
 /* ------------------------------------------------------------------ */
 /* Schemas (runtime — mirror the types above)                          */
 /* ------------------------------------------------------------------ */
@@ -267,6 +290,21 @@ export const deleteInputSchema = Schema.Struct({
   id: Schema.Number,
 })
 
+export const projectOverrideSchema = Schema.Struct({
+  project: Schema.String,
+  limit: Schema.Number,
+})
+
+export const limitsSchema = Schema.Struct({
+  global: Schema.Number,
+  project: Schema.Number,
+  overrides: Schema.Array(projectOverrideSchema),
+  index: Schema.Number,
+  max: Schema.Number,
+})
+
+export const setLimitsInputSchema = limitsSchema
+
 /* ------------------------------------------------------------------ */
 /* The RPC                                                             */
 /* ------------------------------------------------------------------ */
@@ -342,6 +380,14 @@ export const NotesRpc = Rpc.define({
     delete: {
       input: Schema.toStandardSchemaV1(deleteInputSchema),
       output: Schema.toStandardSchemaV1(noteResultSchema),
+    },
+    getLimits: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({})),
+      output: Schema.toStandardSchemaV1(limitsSchema),
+    },
+    setLimits: {
+      input: Schema.toStandardSchemaV1(setLimitsInputSchema),
+      output: Schema.toStandardSchemaV1(limitsSchema),
     },
   },
   events: {},

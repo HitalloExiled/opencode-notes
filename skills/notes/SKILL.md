@@ -38,7 +38,7 @@ database directly (the same store the side panel uses).
 | `notes.history` | read a note's current state + every earlier version (rev #N) |
 | `notes.restore` | bring back the content of an earlier rev #N (keeps the current one too) |
 | `notes.view` | show one note by id in full, whatever its state (retracted included, with 🚫) |
-| `notes.pin` | 📌 make a note part of the `<notes-context>` injected at the start of every session (up to the `NOTES_INJECT` quota) |
+| `notes.pin` | 📌 make a note part of the `<notes-context>` injected at the start of every session (up to the configured quota) |
 | `notes.unpin` | 📎 stop injecting a note at session start (it remains searchable) |
 | `notes.doctor` | diagnose memory/schema/FTS5 when something fails |
 
@@ -51,10 +51,12 @@ filters, full note detail, revisions, and the same actions).
 A pinned note is injected at the start of every session as the **Pinned notes**
 section of the `<notes-context>` block. Injection is scoped: the note must
 name the session's project, this machine, or be global (a pin is an explicit
-"every session" request), must not be retracted, and the set is capped
-(`NOTES_INJECT`, 12 by default; the whole block is capped by
-`NOTES_INJECT_MAX`). The block also carries a short index of titles and a
-per-category count, so the agent knows what exists without loading every body.
+"every session" request), must not be retracted, and the set is capped per scope: global/machine notes
+and project notes have separate caps (12 each by default, with per-project
+overrides), and the whole block is capped by the block-size setting — all
+configured in the Notes screen (the gear in the overlay header). The block also
+carries a short index of titles and a per-category count, so the agent knows
+what exists without loading every body.
 
 - **Pin** a note when it is a durable fact the agent needs *in context at
   every session* — environment quirks (paths, binaries, versions, permissions),

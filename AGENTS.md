@@ -30,7 +30,7 @@ notes.ts                 tool definitions (add/update/search/confirm/dispute/ret
 commands.ts              /pin and /unpin slash commands (notes-only)
 src/inject.ts            <notes-context> session injection, NOTES_ROUTING_RULE,
                          and the pinned-change notice (session.synthetic)
-src/store.ts             SHARED data layer: node:sqlite, schema v9, migrations, FTS5.
+src/store.ts             SHARED data layer: node:sqlite, schema v10, migrations, FTS5.
                          Used by BOTH the tools and the GUI. DB path + all SQL live here.
 src/gui.tsx              ./gui-experimental entry → { main, setup }
 src/gui/main.ts          main-process IPC provider (NotesApi); maps DB rows → IPC shapes
@@ -104,7 +104,7 @@ These are standing constraints, not suggestions:
   join children **before** the parent (in this build `foreign_keys` defaults ON).
 - **Scope invariant:** when `scope !== "project"`, the note's project refs are
   cleared (revision snapshots keep their historical set).
-- **Schema is v9.** Migrations are idempotent and run inside a transaction
+- **Schema is v10.** Migrations are idempotent and run inside a transaction
   (a failure never leaves the DB half-migrated). `PRAGMA user_version` tracks
   the version. Never hand-edit `notes.db` schema; add a new `MIGRATION_0NN`
   and bump `SCHEMA_VERSION`.
@@ -254,7 +254,7 @@ commit on the branch, and merge only after the user approves (`git merge
 
 Stable milestones are tagged as `v0.*.*` (annotated, pushed to `opencode-notes`):
 `v0.1.0` first GUI, `v0.2.0` scope model (schema v8), `v0.3.0` multi-project
-(schema v9). See `git tag -l`.
+(schema v9), `v0.4.0` injection limits config (schema v10). See `git tag -l`.
 
 ## Live paths (debugging)
 

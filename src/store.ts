@@ -246,6 +246,20 @@ const MIGRATION_009 = [
   `CREATE INDEX IF NOT EXISTS idx_notes_scope ON notes(scope)`,
 ]
 
+/*
+ * v10 — injection settings: a key/value config table that replaces the
+ * `NOTES_INJECT`/`NOTES_INDEX`/`NOTES_INJECT_MAX` env vars. Keys:
+ * `inject.global`, `inject.project`, `inject.index`, `inject.max` and
+ * `inject.project:<absolute path>` (per-project override). Values are integer
+ * strings; a missing key falls back to the defaults in `INJECTION_DEFAULTS`.
+ */
+const MIGRATION_010 = [
+  `CREATE TABLE IF NOT EXISTS note_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+]
+
 const FTS_SCHEMA = [
   `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
     title, content, tags, category,
@@ -267,7 +281,7 @@ const FTS_SCHEMA = [
   END`,
 ]
 
-export const SCHEMA_VERSION = 9
+export const SCHEMA_VERSION = 10
 
 /* ------------------------------------------------------------------ */
 /* Schema init / migrations                                            */
@@ -434,6 +448,10 @@ export function initSchema(db: Db): void {
       throw err
     }
   }
+  // v10 injection settings: the key/value config table replaces the env vars.
+  // `CREATE TABLE IF NOT EXISTS` makes it idempotent, so no transaction care
+  // is needed here.
+  if (current < 10) apply(db, MIGRATION_010)
   // Unconditional: every note written before the column existed is lifted
   // from its legacy `Scope:` body line on first boot after the update.
   backfillScopeColumn(db)
@@ -784,6 +802,161 @@ export function noteHistory(db: Db, id: number, limit?: number): History | undef
   )
   const total = (db.prepare("SELECT COUNT(*) AS c FROM note_revisions WHERE note_id = ?").get(id) as { c: number }).c
   return { note, revisions, total }
+}
+
+/* ------------------------------------------------------------------ */
+/* Injection settings (key/value config)                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Defaults for the injection config, used when a key was never saved. They
+ * mirror the old env defaults (`NOTES_INJECT` 12, `NOTES_INDEX` 6,
+ * `NOTES_INJECT_MAX` 6000); the project cap shares the global one.
+ */
+export const INJECTION_DEFAULTS = {
+  global: 12,
+  project: 12,
+  index: 6,
+  max: 6000,
+} as const
+
+export type InjectionSettings = {
+  /** Pinned-note cap for `all`/`machine` scopes. */
+  global: number
+  /** Default pinned-note cap for `project` scope. */
+  project: number
+  /** Per-project overrides: absolute project path -> cap. */
+  overrides: Map<string, number>
+  /** How many non-pinned titles the index lists. */
+  index: number
+  /** Character cap for the whole `<notes-context>` block. */
+  max: number
+}
+
+const SETTING_GLOBAL = "inject.global"
+const SETTING_PROJECT = "inject.project"
+const SETTING_INDEX = "inject.index"
+const SETTING_MAX = "inject.max"
+const SETTING_OVERRIDE_PREFIX = "inject.project:"
+
+/** Floor for `inject.max`: the block must keep a minimum useful size. */
+const MAX_FLOOR = 501
+
+function readSetting(db: Db, key: string): number | undefined {
+  const row = db.prepare("SELECT value FROM note_settings WHERE key = ?").get(key) as
+    | { value?: string }
+    | undefined
+  const value = Number(row?.value)
+  return Number.isFinite(value) ? Math.floor(value) : undefined
+}
+
+/** Reads the injection config, applying the defaults for unsaved keys. */
+export function getInjectionSettings(db: Db): InjectionSettings {
+  const overrides = new Map<string, number>()
+  const rows = db
+    .prepare("SELECT key, value FROM note_settings WHERE key LIKE ?")
+    .all(`${SETTING_OVERRIDE_PREFIX}%`) as Array<{ key: string; value: string }>
+  for (const row of rows) {
+    const value = Number(row.value)
+    if (Number.isFinite(value) && value >= 0) {
+      overrides.set(row.key.slice(SETTING_OVERRIDE_PREFIX.length), Math.floor(value))
+    }
+  }
+  const global = readSetting(db, SETTING_GLOBAL)
+  const project = readSetting(db, SETTING_PROJECT)
+  const index = readSetting(db, SETTING_INDEX)
+  const max = readSetting(db, SETTING_MAX)
+  return {
+    global: global !== undefined && global >= 0 ? global : INJECTION_DEFAULTS.global,
+    project: project !== undefined && project >= 0 ? project : INJECTION_DEFAULTS.project,
+    index: index !== undefined && index >= 0 ? index : INJECTION_DEFAULTS.index,
+    max: max !== undefined && max >= MAX_FLOOR ? max : INJECTION_DEFAULTS.max,
+    overrides,
+  }
+}
+
+export type SettingWriteResult = { ok: true } | { ok: false; error: string }
+
+/** Validation shared by the single-key write and the wholesale write. */
+function settingError(key: string, value: number): string | undefined {
+  if (key.startsWith(SETTING_OVERRIDE_PREFIX)) {
+    const path = key.slice(SETTING_OVERRIDE_PREFIX.length)
+    if (!path.startsWith("/")) return "override de projeto exige um caminho absoluto"
+  } else if (
+    key !== SETTING_GLOBAL &&
+    key !== SETTING_PROJECT &&
+    key !== SETTING_INDEX &&
+    key !== SETTING_MAX
+  ) {
+    return `chave de configuração desconhecida: ${key}`
+  }
+  const min = key === SETTING_MAX ? MAX_FLOOR : 0
+  if (!Number.isInteger(value) || value < min) {
+    return `valor inválido: esperado inteiro >= ${min}`
+  }
+  return undefined
+}
+
+/** Saves one injection setting (upsert). See {@link setInjectionLimits} for the full set. */
+export function setInjectionSetting(db: Db, key: string, value: number): SettingWriteResult {
+  const error = settingError(key, value)
+  if (error) return { ok: false, error }
+  db
+    .prepare(
+      "INSERT INTO note_settings (key, value) VALUES (?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run(key, String(value))
+  return { ok: true }
+}
+
+export type SetLimitsInput = {
+  global: number
+  project: number
+  overrides: readonly { project: string; limit: number }[]
+  index: number
+  max: number
+}
+
+/**
+ * Saves the whole injection config at once: the four scalar keys plus the
+ * per-project overrides, which are replaced wholesale (an override absent from
+ * the input is deleted). Validation runs before any write, and the writes run
+ * in one transaction, so a failure never leaves the config half-saved.
+ */
+export function setInjectionLimits(db: Db, input: SetLimitsInput): SettingWriteResult {
+  const entries: Array<[string, number]> = [
+    [SETTING_GLOBAL, input.global],
+    [SETTING_PROJECT, input.project],
+    [SETTING_INDEX, input.index],
+    [SETTING_MAX, input.max],
+    ...input.overrides.map(
+      (o) => [`${SETTING_OVERRIDE_PREFIX}${o.project}`, o.limit] as [string, number],
+    ),
+  ]
+  for (const [key, value] of entries) {
+    const error = settingError(key, value)
+    if (error) return { ok: false, error }
+  }
+  try {
+    db.prepare("BEGIN").run()
+    // Overrides are replaced wholesale: drop the ones absent from the input.
+    db.prepare("DELETE FROM note_settings WHERE key LIKE ?").run(`${SETTING_OVERRIDE_PREFIX}%`)
+    const upsert = db.prepare(
+      "INSERT INTO note_settings (key, value) VALUES (?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    for (const [key, value] of entries) upsert.run(key, String(value))
+    db.prepare("COMMIT").run()
+  } catch {
+    try {
+      db.prepare("ROLLBACK").run()
+    } catch {
+      /* best effort */
+    }
+    return { ok: false, error: "não foi possível salvar as configurações de injeção" }
+  }
+  return { ok: true }
 }
 
 /* ------------------------------------------------------------------ */

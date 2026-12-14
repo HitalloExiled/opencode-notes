@@ -6,25 +6,23 @@
  * is exercised exactly as on a real `notes.db`.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { userInfo } from "node:os";
 
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
-import type { PinnedInfo, PluginContext, Runtime } from "../src/inject";
+import type { PinnedInfo, PinnedSnapshot, PluginContext, Runtime } from "../src/inject";
 import {
   createRuntime,
   noteInScope,
   NOTES_ROUTING_RULE,
-  notesIndexLimit,
-  notesInjectLimit,
   onCompaction as compactionHook,
   onContext as runtimeHook,
   pinnedForSession,
   renderNotesBlock,
   renderPinnedChange,
 } from "../src/inject";
-import { initSchema, notesDbPath, notesForInjection } from "../src/store";
+import { initSchema, notesDbPath, notesForInjection, setInjectionSetting } from "../src/store";
 
 const userPart = (userInfo().username || "testuser").split(".")[0] ?? "testuser";
 const PROJECT = "/some/path/agent-toolbelt";
@@ -86,6 +84,11 @@ beforeAll(() => {
 
 afterAll(() => {
   db.close?.();
+});
+
+// Injection settings tests write to `note_settings`; each test starts clean.
+afterEach(() => {
+  db.prepare("DELETE FROM note_settings").run();
 });
 
 /* ------------------------------------------------------------------ */
@@ -164,42 +167,48 @@ describe("renderNotesBlock", () => {
     }
   });
 
-  test("NOTES_INJECT caps and can disable the pinned list", () => {
-    try {
-      process.env.NOTES_INJECT = "2";
-      expect(notesInjectLimit()).toBe(2);
-      const block = renderNotesBlock(db, PROJECT)!;
-      // Newest pinned notes are #10 and #4; the oldest (#1) falls out of the cap
-      // and is not in the index either (the index lists non-pinned notes only).
-      expect(block).not.toContain("#1 [config] Project note alpha");
-      process.env.NOTES_INJECT = "0";
-      expect(renderNotesBlock(db, PROJECT)!).not.toContain("## Pinned notes");
-    } finally {
-      delete process.env.NOTES_INJECT;
-    }
+  test("caps apply per group and 0 disables the pinned list", () => {
+    setInjectionSetting(db, "inject.global", 2);
+    setInjectionSetting(db, "inject.project", 1);
+    const block = renderNotesBlock(db, PROJECT)!;
+    // Global group keeps the two newest (#10, #3); #2 falls out of its cap.
+    // Project group keeps only the newest (#4); #1 falls out of its cap.
+    expect(block).toContain("#10 [decision] Pinned global note");
+    expect(block).toContain("#3 [config]");
+    expect(block).toContain("#4 [decision]");
+    expect(block).not.toContain("#1 [config] Project note alpha");
+    expect(block).not.toContain("#2 [config] Bare machine note beta");
+
+    setInjectionSetting(db, "inject.global", 0);
+    setInjectionSetting(db, "inject.project", 0);
+    expect(renderNotesBlock(db, PROJECT)!).not.toContain("## Pinned notes");
   });
 
-  test("NOTES_INDEX caps the index and 0 disables it", () => {
-    try {
-      process.env.NOTES_INDEX = "0";
-      expect(notesIndexLimit()).toBe(0);
-      const block = renderNotesBlock(db, PROJECT)!;
-      expect(block).not.toContain("## Notes index");
-      expect(block).toContain("## Pinned notes");
-    } finally {
-      delete process.env.NOTES_INDEX;
-    }
+  test("a per-project override replaces the project cap", () => {
+    setInjectionSetting(db, "inject.project", 0);
+    expect(setInjectionSetting(db, `inject.project:${PROJECT}`, 2).ok).toBe(true);
+    const block = renderNotesBlock(db, PROJECT)!;
+    expect(block).toContain("#4 [decision]");
+    expect(block).toContain("#1 [config] Project note alpha");
   });
 
-  test("NOTES_INJECT_MAX clips the whole block", () => {
-    try {
-      process.env.NOTES_INJECT_MAX = "600";
-      const block = renderNotesBlock(db, PROJECT)!;
-      expect(block.length).toBeLessThanOrEqual(600);
-      expect(block).toContain("truncated");
-    } finally {
-      delete process.env.NOTES_INJECT_MAX;
-    }
+  test("the index setting caps the index and 0 disables it", () => {
+    setInjectionSetting(db, "inject.index", 1);
+    const block = renderNotesBlock(db, PROJECT)!;
+    expect(block).toContain("#9 [general] Non-pinned matching-scope note");
+    expect(block).not.toContain("#6 [general] Global note");
+
+    setInjectionSetting(db, "inject.index", 0);
+    const off = renderNotesBlock(db, PROJECT)!;
+    expect(off).not.toContain("## Notes index");
+    expect(off).toContain("## Pinned notes");
+  });
+
+  test("the block size setting clips the whole block", () => {
+    setInjectionSetting(db, "inject.max", 600);
+    const block = renderNotesBlock(db, PROJECT)!;
+    expect(block.length).toBeLessThanOrEqual(600);
+    expect(block).toContain("truncated");
   });
 });
 
@@ -213,25 +222,30 @@ describe("notesForInjection", () => {
 });
 
 describe("pinnedForSession", () => {
-  test("returns only in-scope pinned notes, newest first", () => {
-    expect(pinnedForSession(db, PROJECT).map((note) => note.id)).toEqual([10, 4, 3, 2, 1]);
+  test("returns the snapshot: global group first, then project group, each newest first", () => {
+    const snapshot = pinnedForSession(db, PROJECT);
+    expect(snapshot.pinned.map((note) => note.id)).toEqual([10, 3, 2, 4, 1]);
+    expect(snapshot.limitsKey).toBe("g:12:p:12:i:6:m:6000");
   });
 
   test("excludes retracted and out-of-scope pinned notes", () => {
-    const ids = pinnedForSession(db, PROJECT).map((note) => note.id);
+    const ids = pinnedForSession(db, PROJECT).pinned.map((note) => note.id);
     expect(ids).not.toContain(7); // retracted
     expect(ids).not.toContain(5); // another project
   });
 
-  test("respects the NOTES_INJECT cap and 0 disables the pinned set", () => {
-    try {
-      process.env.NOTES_INJECT = "2";
-      expect(pinnedForSession(db, PROJECT).map((note) => note.id)).toEqual([10, 4]);
-      process.env.NOTES_INJECT = "0";
-      expect(pinnedForSession(db, PROJECT)).toEqual([]);
-    } finally {
-      delete process.env.NOTES_INJECT;
-    }
+  test("respects the caps and 0 disables the pinned set", () => {
+    setInjectionSetting(db, "inject.global", 2);
+    setInjectionSetting(db, "inject.project", 0);
+    expect(pinnedForSession(db, PROJECT).pinned.map((note) => note.id)).toEqual([10, 3]);
+    setInjectionSetting(db, "inject.global", 0);
+    expect(pinnedForSession(db, PROJECT).pinned).toEqual([]);
+  });
+
+  test("the limits key reflects the resolved config (project override wins)", () => {
+    setInjectionSetting(db, "inject.project", 4);
+    setInjectionSetting(db, `inject.project:${PROJECT}`, 2);
+    expect(pinnedForSession(db, PROJECT).limitsKey).toContain("p:2");
   });
 });
 
@@ -289,16 +303,16 @@ const pinned = (id: number, title: string): PinnedInfo => ({
   timestamp: "2026-10-27 09:00:00",
 });
 
-/** Harness for the pin-change notice: mutable pinned list, block and notice log. */
+/** Harness for the pin-change notice: mutable snapshot, block and notice log. */
 function pinnedHarness(initial: PinnedInfo[]) {
-  let pinnedList = initial;
+  let snapshot: PinnedSnapshot = { pinned: initial, limitsKey: "g:12:p:12:i:6:m:6000" };
   let block: string | undefined = "block-v1";
   const notices: Parameters<NonNullable<Runtime["notify"]>>[0][] = [];
   const ctx = {
     session: { get: async () => ({ location: { directory: "/work/a" } }) },
   } as unknown as PluginContext;
   const runtime = createRuntime(async () => block, {
-    pinned: async () => pinnedList,
+    pinned: async () => snapshot,
     notify: async (notice) => {
       notices.push(notice);
     },
@@ -312,7 +326,10 @@ function pinnedHarness(initial: PinnedInfo[]) {
     call,
     notices,
     setPinned: (next: PinnedInfo[]) => {
-      pinnedList = next;
+      snapshot = { ...snapshot, pinned: next };
+    },
+    setLimitsKey: (key: string) => {
+      snapshot = { ...snapshot, limitsKey: key };
     },
     setBlock: (next: string | undefined) => {
       block = next;
@@ -411,6 +428,16 @@ describe("onContext", () => {
     const event = await h.call();
     expect(h.notices).toHaveLength(0);
     expect(event.system[0]!.text).toBe("block-updated");
+  });
+
+  test("re-renders silently when the injection config changes (limits key)", async () => {
+    const h = pinnedHarness([pinned(1, "Alpha")]);
+    await h.call();
+    h.setLimitsKey("g:6:p:6:i:6:m:6000"); // a limit changed in the notes screen
+    h.setBlock("block-config");
+    const event = await h.call();
+    expect(h.notices).toHaveLength(0); // same notes: nothing entered or left
+    expect(event.system[0]!.text).toBe("block-config");
   });
 
   test("does not notify when the pinned loader is absent", async () => {
