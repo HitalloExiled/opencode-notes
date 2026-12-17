@@ -373,7 +373,7 @@ function createNotesBody(bundle) {
                 })
             );
         return ui.col({ w: "full", gap: 6, pad: 8 }, [
-            ui.field({ key: K(`combo-search-${which}`), editor: comboSearch, placeholder: T("filter.searchPlaceholder"), icon: "search" }),
+            ui.field({ key: K(`combo-search-${which}`), editor: comboSearch, placeholder: T("filter.searchPlaceholder"), icon: "magnifying-glass" }),
             ui.col({ w: "full", gap: 4, maxH: 240, scrollY: true }, rows),
             ui.row({ w: "full", justify: "end" }, [
                 ui.button({
@@ -439,11 +439,32 @@ function createNotesBody(bundle) {
         const chips = tagChips(n, 2);
         if (chips) pills.push(chips);
 
+        const cardKey = K(`card-${n.id}`);
         const children = [
-            ui.col({ w: "full", gap: 4, pad: 8, radius: 6, fill: selected ? "surface-selected" : "surface-1", border: "border-weak" }, [
-                headRow,
-                pills.length > 0 ? ui.row({ gap: 4, wrap: true, px: 8, pb: 8 }, pills) : null,
-            ]),
+            ui.col(
+                {
+                    w: "full",
+                    gap: 4,
+                    pad: 8,
+                    radius: 6,
+                    fill: selected ? "surface-selected" : "surface-1",
+                    border: "border-weak",
+                    hover: "surface-hover",
+                    focusable: true,
+                    label: n.title,
+                    onPress: view.Handler((event) => {
+                        // The attach button nests inside the header: ignore
+                        // presses that came from a nested element (its own
+                        // key), else both the action and the toggle fire.
+                        if (event?.key !== undefined && event.key !== cardKey) return;
+                        toggleNote(n.id);
+                    }),
+                },
+                [
+                    headRow,
+                    pills.length > 0 ? ui.row({ gap: 4, wrap: true, px: 8, pb: 8 }, pills) : null,
+                ],
+            ),
         ];
 
         if (selected) {
@@ -677,7 +698,7 @@ function createNotesBody(bundle) {
 
         // Search + filter chips + combos.
         const searchRow = ui.row({ w: "full", gap: 8 }, [
-            ui.field({ key: K("search"), editor: query, label: T("searchLabel"), placeholder: T("searchPlaceholder"), icon: "search", grow: 1, clearable: true }),
+            ui.field({ key: K("search"), editor: query, label: T("searchLabel"), placeholder: T("searchPlaceholder"), icon: "magnifying-glass", grow: 1, clearable: true }),
         ]);
         const chips = ui.row({ w: "full", gap: 6 }, [
             ui.button({

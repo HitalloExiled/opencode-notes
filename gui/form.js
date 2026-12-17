@@ -231,7 +231,7 @@ function createNotesForm(bundle) {
                     })
                 );
         return ui.col({ w: "full", gap: 6, pad: 8 }, [
-            ui.field({ key: "form-project-search", editor: projectSearchEd, placeholder: T("filter.searchPlaceholder"), icon: "search" }),
+            ui.field({ key: "form-project-search", editor: projectSearchEd, placeholder: T("filter.searchPlaceholder"), icon: "magnifying-glass" }),
             ui.col({ w: "full", gap: 4, maxH: 240, scrollY: true }, rows),
             ui.row({ w: "full", justify: "end" }, [
                 ui.button({
