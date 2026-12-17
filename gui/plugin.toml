@@ -1,0 +1,11 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "notes"
+name = "Notes"
+version = "0.5.0"
+contract = "1.21"
+description = "Curated long-term memory: search, pin and confirm notes from a session panel"
+capabilities = ["server-write"]
+
+# The overlay's selected server persists across windows and restarts.
+[[stores]]
+name = "overlay-server"
