@@ -1,8 +1,8 @@
 // Notes window half (Psychoscript): the side panel, the global overlay dialog,
-// the add/edit form and the injection-settings dialog, plus the command, the
-// session-panel menu item and the shell slots. One implementation per surface
-// (body.js) keeps the panel and the overlay in parity; this file wires them to
-// the host, the load triggers and the locale.
+// the add/edit form and the injection-settings dialog, plus the command and the
+// shell slots. One implementation per surface (body.js) keeps the panel and
+// the overlay in parity; this file wires them to the host, the load triggers
+// and the locale.
 //
 // Static-title contributions (command, menu item, panel, dialogs) are
 // re-registered on locale change (withdraw + re-add, the official pattern).
@@ -127,7 +127,6 @@ module.exports = plugin.defineWindow((ctx) => {
     /* ---------- registration ---------- */
 
     let commandReg = null;
-    let menuItemReg = null;
     let panelReg = null;
     let overlayReg = null;
     let settingsReg = null;
@@ -157,13 +156,11 @@ module.exports = plugin.defineWindow((ctx) => {
 
     function register() {
         if (commandReg != null) commandReg.Withdraw();
-        if (menuItemReg != null) menuItemReg.Withdraw();
         if (panelReg != null) panelReg.Withdraw();
         if (overlayReg != null) overlayReg.Withdraw();
         if (settingsReg != null) settingsReg.Withdraw();
         if (formReg != null) formReg.Withdraw();
         commandReg = null;
-        menuItemReg = null;
         panelReg = null;
         overlayReg = null;
         settingsReg = null;
@@ -183,18 +180,9 @@ module.exports = plugin.defineWindow((ctx) => {
             },
         });
 
-        menuItemReg = ctx.AddMenuItem({
-            menu: "session.panel",
-            id: "notes",
-            // Native panel actions use orders 10-30; plugin tabs go after them.
-            order: 41,
-            title: T("menu.notes"),
-            icon: "file-document",
-            run: () => {
-                openPanel();
-            },
-        });
-
+        // No session.panel menu item: the panel's own launcher (AddPanel,
+        // `launcher` defaults to true) already lists it in the + menu and the
+        // New tab view — a menu item alongside it shows the panel twice.
         panelReg = ctx.AddPanel({
             id: "notes",
             title: T("notesTitle"),
