@@ -399,9 +399,9 @@ function createNotesBody(bundle) {
         const tags = tagsOf(n);
         if (tags.length === 0) return null;
         const shown = max === undefined ? tags : tags.slice(0, max);
-        const chips = shown.map((t) => ui.badge({ text: t }));
+        const chips = shown.map((t) => ui.badge({ key: `tag-chip-${t}`, text: t }));
         if (max !== undefined && tags.length > shown.length) {
-            chips.push(ui.badge({ text: `+${tags.length - shown.length}` }));
+            chips.push(ui.badge({ key: "tag-more", text: `+${tags.length - shown.length}` }));
         }
         return ui.row({ gap: 4, wrap: true }, chips);
     }
@@ -437,7 +437,7 @@ function createNotesBody(bundle) {
         if (isConfirmed(n)) pills.push(ui.pill({ text: T("badge.verified"), tone: "success" }));
         const scopeLabel = noteScopeLabel(n);
         if (scopeLabel) {
-            pills.push(ui.badge({ text: scopeLabel }));
+            pills.push(ui.badge({ key: "badge-scope", text: scopeLabel }));
         }
         const chips = tagChips(n, 2);
         if (chips) pills.push(chips);
