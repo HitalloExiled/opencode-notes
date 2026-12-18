@@ -211,7 +211,8 @@ function createNotesForm(bundle) {
     /** Render the project picker popover (search + checkboxes + clear). */
     function renderProjectPopover(view) {
         const version = `${localeId()}:${projectSearchEd.Version()}:${formSig.Version()}`;
-        return view.Memo("form-project-popover", version, () => buildProjectPopover(view));
+        void version; // s8: tracking guard only; Memo wrap removed (pointer-focus killer)
+        return buildProjectPopover(view);
     }
 
     function buildProjectPopover(view) {
@@ -252,7 +253,8 @@ function createNotesForm(bundle) {
 
     function render(view) {
         const version = `${localeId()}:${titleEd.Version()}:${contentEd.Version()}:${tagsEd.Version()}:${authorEd.Version()}:${formSig.Version()}`;
-        return view.Memo("notes-form", version, () => buildForm(view));
+        void version; // s8: tracking guard only; Memo wrap removed (pointer-focus killer)
+        return buildForm(view);
     }
 
     function buildForm(view) {

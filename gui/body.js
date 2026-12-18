@@ -26,6 +26,9 @@ const { rpcErrorMessage } = require("./rpc");
 
 // `value` stays in English (it is the data written to the DB and read by the
 // notes tools). Display text lives in the locale catalogs (`category.<value>`).
+
+let __btn = 0;
+
 const CATEGORIES = ["problem", "decision", "config", "snippet", "architecture", "user", "general"];
 const SCOPES = ["all", "machine", "project"];
 
@@ -632,8 +635,13 @@ function createNotesBody(bundle) {
 
     /* ---------- main render ---------- */
     function render(view) {
+        // s8: the Memo wrap was the pointer-focus killer in panel context —
+        // the cached node loses pointer-click focus routing. Rebuild on every
+        // invalidation instead; the version string stays ONLY as a reactive
+        // tracking guard for signals buildBody does not read itself.
         const version = `${mode}:${localeId()}:${listSig.Version()}:${filterSig.Version()}:${selSig.Version()}:${bundle.renderSig.Version()}`;
-        return view.Memo(`notes-body-${mode}`, version, () => buildBody(view));
+        void version;
+        return buildBody(view);
     }
 
     function buildBody(view) {
@@ -700,6 +708,9 @@ function createNotesBody(bundle) {
         }
 
         // Search + filter chips + combos.
+        // Search + filter chips + combos. s8 final shape: Memo wrap removed
+        // (cached re-render was the pointer-focus killer on 2.6.4); row wrapper,
+        // composite props and debounced search all kept.
         const searchRow = ui.row({ w: "full", gap: 8 }, [
             ui.field({ key: K("search"), editor: query, label: T("searchLabel"), placeholder: T("searchPlaceholder"), icon: "magnifying-glass", grow: 1, clearable: true }),
         ]);
@@ -779,17 +790,23 @@ function createNotesBody(bundle) {
             });
         }
 
-        return ui.col({ w: "full", h: "full", fill: "bg-base", pad: 12, gap: 10 }, [
-            header,
-            serverRow,
-            searchRow,
-            chips,
-            comboRow,
-            listNode,
+        // Click-to-focus fix (fieldlab V16): a `ui.row` as DIRECT child of a
+        // filled col kills pointer-focus on its editors; one plain col between
+        // the filled root and the rows restores it with identical spacing.
+        return ui.col({ w: "full", h: "full", fill: "bg-base", pad: 12 }, [
+            ui.col({ w: "full", grow: 1, gap: 10 }, [
+                header,
+                serverRow,
+                searchRow,
+                chips,
+                comboRow,
+                listNode,
+            ]),
         ]);
     }
 
-    // Debounced search: refetch when the query settles.
+    // Isolation A (s8): Memo stays stripped; debounced refetch RESTORED — tests
+    // whether the re-render trigger alone kills pointer-focus in the panel.
     let searchTimer = null;
     query.Changed.Connect(() => {
         if (searchTimer) task.cancel(searchTimer);
