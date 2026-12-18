@@ -230,7 +230,9 @@ function createNotesForm(bundle) {
                         onChange: view.Handler(() => toggleProject(p)),
                     })
                 );
-        return ui.col({ w: "full", gap: 6, pad: 8 }, [
+        // Same surface rule as the combo popovers: the popover shell does not
+        // paint a background, so the content must (opaque fill + border).
+        return ui.col({ w: "full", gap: 6, pad: 8, fill: "surface-1", border: "border-weak", radius: 8, shadow: "floating" }, [
             ui.field({ key: "form-project-search", editor: projectSearchEd, placeholder: T("filter.searchPlaceholder"), icon: "magnifying-glass" }),
             ui.col({ w: "full", gap: 4, maxH: 240, scrollY: true }, rows),
             ui.row({ w: "full", justify: "end" }, [
