@@ -322,8 +322,14 @@ function pinnedHarness(initial: PinnedInfo[]) {
     await runtimeHook(ctx, runtime, event);
     return event;
   };
+  const compact = async () => {
+    const event = { sessionID: "ses_a", system: [] as SystemPart[] };
+    await compactionHook(ctx, runtime, event);
+    return event;
+  };
   return {
     call,
+    compact,
     notices,
     setPinned: (next: PinnedInfo[]) => {
       snapshot = { ...snapshot, pinned: next };
@@ -391,7 +397,7 @@ describe("onContext", () => {
     expect(event.system.length).toBe(1);
   });
 
-  test("notifies the agent when the injected pinned set gains a note, once", async () => {
+  test("notifies the agent when the pinned set gains a note, once, keeping the block frozen", async () => {
     const h = pinnedHarness([pinned(1, "Alpha")]);
     await h.call();
     expect(h.notices).toHaveLength(0); // first render: nothing "changed"
@@ -404,10 +410,14 @@ describe("onContext", () => {
     expect(h.notices[0]!.text).toContain("#2");
     expect(h.notices[0]!.text).toContain("Beta");
     expect(h.notices[0]!.added.map((note) => note.id)).toEqual([2]);
-    expect(event.system[0]!.text).toBe("block-v2"); // the block is re-rendered
+    expect(event.system[0]!.text).toBe("block-v1"); // frozen: no mid-session re-render
 
     await h.call(); // unchanged: no repeat
     expect(h.notices).toHaveLength(1);
+
+    await h.compact(); // boundary: frozen push, then stale
+    const after = await h.call();
+    expect(after.system[0]!.text).toBe("block-v2"); // refreshed after the compaction
   });
 
   test("notifies when a note leaves the injected pinned set", async () => {
@@ -420,24 +430,42 @@ describe("onContext", () => {
     expect(h.notices[0]!.removed.map((note) => note.id)).toEqual([2]);
   });
 
-  test("re-renders silently when only a pinned note's contents change", async () => {
+  test("stays silent on a pinned note's contents change and refreshes after compaction", async () => {
     const h = pinnedHarness([pinned(1, "Alpha")]);
     await h.call();
     h.setPinned([{ ...pinned(1, "Alpha"), timestamp: "2026-10-27 10:00:00" }]);
     h.setBlock("block-updated");
     const event = await h.call();
     expect(h.notices).toHaveLength(0);
-    expect(event.system[0]!.text).toBe("block-updated");
+    expect(event.system[0]!.text).toBe("block-v1"); // frozen: no mid-session re-render
+
+    await h.compact();
+    const after = await h.call();
+    expect(after.system[0]!.text).toBe("block-updated");
   });
 
-  test("re-renders silently when the injection config changes (limits key)", async () => {
+  test("stays silent on a config change (limits key) and refreshes after compaction", async () => {
     const h = pinnedHarness([pinned(1, "Alpha")]);
     await h.call();
     h.setLimitsKey("g:6:p:6:i:6:m:6000"); // a limit changed in the notes screen
     h.setBlock("block-config");
     const event = await h.call();
     expect(h.notices).toHaveLength(0); // same notes: nothing entered or left
-    expect(event.system[0]!.text).toBe("block-config");
+    expect(event.system[0]!.text).toBe("block-v1"); // frozen: no mid-session re-render
+
+    await h.compact();
+    const after = await h.call();
+    expect(after.system[0]!.text).toBe("block-config");
+  });
+
+  test("keeps the block byte-identical across requests while a note is pinned mid-turn", async () => {
+    // Regression: the pin must not shift the system head (prefix-cache).
+    const h = pinnedHarness([pinned(1, "Alpha")]);
+    const first = await h.call();
+    h.setPinned([pinned(2, "Beta"), pinned(1, "Alpha")]);
+    h.setBlock("block-v2");
+    const second = await h.call();
+    expect(second).toEqual(first);
   });
 
   test("does not notify when the pinned loader is absent", async () => {
@@ -489,6 +517,30 @@ describe("onCompaction (prefix contract)", () => {
     expect(system.length).toBe(2);
     expect(system[0]!.text).toContain("/work/b");
     expect(system.at(-1)!.text).toBe(NOTES_ROUTING_RULE);
+  });
+
+  test("marks the cached block stale so the first context after compaction refreshes it", async () => {
+    let current = "block-v1";
+    const runtime = createRuntime(async () => current);
+    const ctx = {
+      session: { get: async () => ({ location: { directory: "/work/c" } }) },
+    } as unknown as PluginContext;
+    const call = async () => {
+      const event = { sessionID: "ses_s", system: [] as SystemPart[] };
+      await runtimeHook(ctx, runtime, event);
+      return event.system;
+    };
+    const compact = async () => {
+      const event = { sessionID: "ses_s", system: [] as SystemPart[] };
+      await compactionHook(ctx, runtime, event);
+      return event.system;
+    };
+    const warm = await call();
+    current = "block-v2"; // changed mid-session after the warm request
+    expect(await compact()).toEqual(warm); // frozen push keeps the compaction prefix
+    const refreshed = await call();
+    expect(refreshed.length).toBe(2);
+    expect(refreshed[0]!.text).toBe("block-v2");
   });
 
   test("never throws and still pushes the rule when the session lookup fails", async () => {
