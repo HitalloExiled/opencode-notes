@@ -4,7 +4,10 @@
  * `<notes-context>` is rendered once per session and re-pushed byte-identically
  * on every request: the server rebuilds `system` from scratch each time, so a
  * block pushed only on the first turn disappears on the next one and the head
- * of the prompt shrinks, invalidating the provider's prefix cache.
+ * of the prompt shrinks, invalidating the provider's prefix cache. The cached
+ * block is frozen until the compaction boundary — a pin made mid-session must
+ * not shift the system head — and is refreshed by the first context request
+ * after a compaction.
  *
  * Ownership: this plugin owns both the block and `NOTES_ROUTING_RULE`. The
  * memory plugin never reads this database and never mentions notes — each
@@ -46,6 +49,9 @@ type State = {
   directory?: string | undefined;
   block?: string | undefined;
   pinned?: PinnedSnapshot | undefined;
+  /** Set by the compaction hook: the cached block predates the boundary; the
+   * next context request re-renders it (picks up pins/unpins/config changes). */
+  stale?: boolean | undefined;
 };
 
 export type PinnedSnapshot = {
@@ -397,11 +403,12 @@ export function renderPinnedChange(
 
 /**
  * Appends the notes block (once per session, byte-stable) and its routing rule.
- * Between requests it also re-renders when this session's pinned slice or the
- * injection config changes, and notifies the agent through a synthetic message
- * — so a pin made from the panel, a tool or `/pin`, or a limit changed in the
- * notes screen, is reflected immediately instead of only in the next session.
- * Never throws: a broken database must not break the agent loop.
+ * The cached block is frozen between requests: a pin/unpin or a config change
+ * updates the snapshot and notifies the agent through a synthetic message (an
+ * append to the history, never the prompt head), but the block itself is only
+ * re-rendered after a compaction — refreshing it mid-session would shift the
+ * system head and forfeit the provider's prefix cache for the whole
+ * conversation. Never throws: a broken database must not break the agent loop.
  */
 export async function onContext(
   ctx: PluginContext,
@@ -421,6 +428,11 @@ export async function onContext(
       runtime.sessions.set(event.sessionID, state);
     } else {
       const current = state;
+      // The compaction boundary passed: refresh the frozen block once, now.
+      if (current.stale) {
+        current.block = await runtime.load(directory).catch(() => current.block);
+        current.stale = false;
+      }
       const previousSnapshot = current.pinned ?? { pinned: [], limitsKey: "" };
       if (
         runtime.pinned &&
@@ -433,7 +445,8 @@ export async function onContext(
         const added = pinned.pinned.filter((note) => !previousIds.has(note.id));
         const removed = previous.filter((note) => !nextIds.has(note.id));
 
-        current.block = await runtime.load(directory).catch(() => current.block);
+        // Snapshot only: the notice must not repeat after the boundary refresh,
+        // and the block stays frozen until the compaction (prefix-cache).
         current.pinned = pinned;
 
         const text = renderPinnedChange(added, removed);
@@ -466,8 +479,10 @@ export async function onContext(
  * Compaction variant of {@link onContext}: the compaction request is built with
  * the SAME system and tools as the agent loop, so this layer must append the
  * exact same bytes (cached block, then the constant rule) or the head diverges
- * and the whole conversation is re-prefilled from scratch. No side effects:
- * the block is taken from the cache (never re-rendered), and no notice is sent.
+ * and the whole conversation is re-prefilled from scratch. The block is taken
+ * from the cache (never re-rendered here — refreshing inside this request would
+ * shift its own head), no notice is sent, and an existing cached render is
+ * marked stale so the first context request after the boundary re-renders it.
  */
 export async function onCompaction(
   ctx: PluginContext,
@@ -482,6 +497,10 @@ export async function onCompaction(
       const directory = await sessionDirectory(ctx, event.sessionID);
       state = { directory, block: await runtime.load(directory).catch(() => undefined), pinned: undefined };
       runtime.sessions.set(event.sessionID, state);
+    } else {
+      // Boundary crossed: the cached block predates this compaction; the first
+      // context request after it refreshes (picks up pins/unpins/config).
+      state.stale = true;
     }
     if (state.block) event.system.push({ type: "text", text: state.block });
   } catch (error) {
