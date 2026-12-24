@@ -3,14 +3,32 @@
  *
  * These are pure, deterministic tests — no DOM, no IPC, no signals — so they
  * guard the *logic* of the combo dropdowns and the reactive note filter exactly
- * as the production `view.tsx` runs it. This is the class of test that would
+ * as the production body runs it. This is the class of test that would
  * have caught a wrong filter predicate, a broken chip label, or a selection
  * that "sticks" after an option no longer exists.
+ *
+ * The module is ESM (esbuild bundles it into the GUI). The test reaches it
+ * through `require` so the server-side typecheck — which lacks the Psychoscript
+ * ambient declarations — never pulls in the GUI sources; the shapes are
+ * mirrored locally. The `Note` type comes from the server contract, which the
+ * typecheck does cover.
  */
 
 import { describe, expect, test } from "bun:test";
-import type { Note } from "../src/gui/contract";
-import {
+import type { Note } from "../src/server/contract";
+
+/** Mirror of the GUI's `Filters` (the GUI module is not in the server program). */
+interface Filters {
+  scope: readonly string[];
+  tag: readonly string[];
+  category: readonly string[];
+  showRetracted: boolean;
+  projectOnly: boolean;
+  projectPath: string;
+  pinnedOnly?: boolean;
+}
+
+const {
   arraysSame,
   applyFilters,
   displayOf,
@@ -25,7 +43,22 @@ import {
   scopeKeysOf,
   scopeOf,
   tagsOf,
-} from "../src/gui/filters";
+} = require("../src/gui/filters") as {
+  tagsOf(note: Note): string[];
+  applyFilters(res: Note[], filters: Filters): Note[];
+  orderNotes(notes: Note[], label?: (path: string) => string, options?: { byProject?: boolean }): Note[];
+  sectionKeyOf(note: Note, options?: { byProject?: boolean }): string;
+  projectLabel(path: string, paths?: readonly string[]): string;
+  scopeKeysOf(note: Note): readonly string[];
+  scopeOptionsOf(notes: Note[]): string[];
+  noteMatchesScope(note: Note, opt: string): boolean;
+  scopeOf(note: Note): string;
+  scopeLabel(note: Note): string;
+  arraysSame(a: readonly string[], b: readonly string[]): boolean;
+  pruneSelection(selection: string[], exists: (v: string) => boolean): string[];
+  displayOf(values: readonly string[], placeholder: string): string;
+  filterByQuery(options: readonly string[], q: string): readonly string[];
+};
 
 function note(partial: Partial<Note> = {}): Note {
   return {

@@ -9,8 +9,8 @@
 import type { Plugin } from "@opencode/plugin"
 import type { RpcHandlers } from "@opencode/plugin/promise/rpc"
 import { hostname } from "node:os"
-import { NotesRpc } from "./gui/contract.js"
-import { createNotesApi, type NotesApiDeps } from "./gui/api.js"
+import { NotesRpc } from "./contract.js"
+import { createNotesApi, type NotesApiDeps } from "./api.js"
 import { notesDbPath } from "./store.js"
 
 type Ctx = Plugin.Context

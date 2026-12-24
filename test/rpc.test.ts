@@ -11,9 +11,9 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
-import { createNotesRpcHandlers } from "../src/rpc.js"
-import { openStoreAt, type Store } from "../src/store.js"
-import type { NotesApiImpl } from "../src/gui/api.js"
+import { createNotesRpcHandlers } from "../src/server/rpc.js"
+import { openStoreAt, type Store } from "../src/server/store.js"
+import type { NotesApiImpl } from "../src/server/api.js"
 
 const ctx = { app: { version: "0.0.0-test" } } as unknown as Plugin.Context
 

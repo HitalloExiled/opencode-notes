@@ -51,7 +51,7 @@ import {
   updateNote,
   viewNote,
   parseScope,
-} from "./src/store.js";
+} from "./src/server/store.js";
 
 const CATEGORIES = [
   "problem",

@@ -22,7 +22,7 @@ import {
   setInjectionSetting,
   updateNote,
   type NoteRow,
-} from "../src/store";
+} from "../src/server/store";
 
 const emptyDb = () => new DatabaseSync(":memory:");
 
