@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["index.ts", "notes.ts"]
+  "include": ["*.ts", "src/server/**/*.ts"]
 }

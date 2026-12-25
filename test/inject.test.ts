@@ -11,7 +11,7 @@ import { userInfo } from "node:os";
 
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
-import type { PinnedInfo, PinnedSnapshot, PluginContext, Runtime } from "../src/inject";
+import type { PinnedInfo, PinnedSnapshot, PluginContext, Runtime } from "../src/server/inject";
 import {
   createRuntime,
   noteInScope,
@@ -21,8 +21,8 @@ import {
   pinnedForSession,
   renderNotesBlock,
   renderPinnedChange,
-} from "../src/inject";
-import { initSchema, notesDbPath, notesForInjection, setInjectionSetting } from "../src/store";
+} from "../src/server/inject";
+import { initSchema, notesDbPath, notesForInjection, setInjectionSetting } from "../src/server/store";
 
 const userPart = (userInfo().username || "testuser").split(".")[0] ?? "testuser";
 const PROJECT = "/some/path/agent-toolbelt";
