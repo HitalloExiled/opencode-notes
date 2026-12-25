@@ -31,10 +31,10 @@ import {
   update,
   view,
 } from "./notes.js";
-import { buildPinnedInfo, createRuntime, onCompaction, onContext } from "./src/inject.js";
+import { buildPinnedInfo, createRuntime, onCompaction, onContext } from "./src/server/inject.js";
 import { registerCommands } from "./commands.js";
-import { NotesRpc } from "./src/gui/contract.js";
-import { createNotesRpcHandlers } from "./src/rpc.js";
+import { NotesRpc } from "./src/server/contract.js";
+import { createNotesRpcHandlers } from "./src/server/rpc.js";
 
 export default Plugin.define({
   id: "notes",

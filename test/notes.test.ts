@@ -26,7 +26,7 @@ const dbPath = join(tmpdir(), `notes-tool-${randomUUID()}.db`);
 process.env.NOTES_DB = dbPath;
 
 import { add, update } from "../notes";
-import { requireStore } from "../src/store";
+import { requireStore } from "../src/server/store";
 
 let db: any;
 

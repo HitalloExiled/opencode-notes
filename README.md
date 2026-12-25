@@ -5,35 +5,33 @@ Plugin e skill de **memória de longa duração curada** para o
 como tools tipadas no namespace `notes` — decisões, problemas resolvidos,
 configurações e snippets, com ciclo de confiança
 (`confirm`/`dispute`/`retract`) e histórico completo de versões — e um painel
-lateral no app desktop. Tudo lê e grava o SQLite diretamente (sem CLI
-externa). O skill (`skills/notes/SKILL.md`) documenta a camada completa para os
-agentes.
+lateral (Psychoscript) no app desktop. As tools leem e gravam o SQLite
+diretamente (sem CLI externa); o painel fala com o plugin servidor por RPC e
+nunca abre o banco. O skill (`skills/notes/SKILL.md`) documenta a camada
+completa para os agentes.
 
 O plugin é autocontido: nenhum import de fora do diretório (só
-`@opencode/plugin` e `zod`, instalados pelo próprio `package.json`), e nenhum
-dado é escrito dentro do repo — o banco vive em
-`~/.local/share/opencode/memory/notes.db` (ou `$NOTES_DB`).
+`@opencode/plugin`, `@opencode/schema`, `effect` e `zod`, instalados pelo
+próprio `package.json`), e nenhum dado é escrito dentro do repo — o banco vive
+em `~/.local/share/opencode/memory/notes.db` (ou `$NOTES_DB`).
 
 ## Instalação
 
 ```bash
 git clone git@github.com:HitalloExiled/opencode-notes.git
 cd opencode-notes
-npm install --legacy-peer-deps
+npm install
 mkdir -p ~/.config/opencode/plugins
 ln -sfn "$PWD" ~/.config/opencode/plugins/notes
 ln -sfn "$PWD/skills/notes/SKILL.md" ~/.config/opencode/skills/notes/SKILL.md
 ```
 
-(`--legacy-peer-deps` porque o `@opencode/plugin` declara um peer opcional de
-vite >= 6 enquanto o build usa vite 5.)
-
 Reinicie o OpenCode (ou aguarde o hot-reload). O plugin não precisa de CLI
 externa: ele abre `notes.db` com o `node:sqlite` embutido no runtime
-(in-process, síncrono, com FTS5) — o mesmo backend no processo Bun das tools,
-no processo principal do Electron e em Node avulso. O skill é opcional (o
-plugin funciona sem ele), mas é ele que ensina os agentes quando e como
-registrar notas.
+(in-process, síncrono, com FTS5) — no processo Bun das tools e no processo do
+servidor da RPC. O painel desktop fala com essa RPC (`opencode.notes`) e nunca
+abre o banco. O skill é opcional (o plugin funciona sem ele), mas é ele que
+ensina os agentes quando e como registrar notas.
 
 > Pré-publicação: enquanto o plugin não está publicado, o fluxo acima é o
 > caminho de instalação. O repo `opencode-tools` consome este projeto como
@@ -61,12 +59,18 @@ registrar notas.
    para o overlay), com busca, retraídas, categoria e tag, detalhe com revisões
    e as ações (salvar, editar, confirmar, questionar, retirar, fixar). A lista
    é dividida em **Fixadas** e **Outras notas** — sem agrupamento por projeto e
-   sem filtro de projeto/escopo.
-5. **Pill "Notas · N"** — um pill na linha de título da timeline
-   (`session.header`) mostra o total de notas e abre todas elas em um overlay
-   (900px de largura, altura = viewport − 40px). Esse slot coloca pills de
-   plugins diferentes lado a lado (a faixa `window.bottom` os empilharia). O overlay reusa o mesmo corpo do painel:
-   mesmos filtros, cartões e agrupamento, sem segunda implementação.
+   sem filtro de projeto/escopo. O painel abre pelo comando da paleta
+   (`mod+shift+n`), pelo "+" da side region ou pela entrada no menu de projeto
+   (`session.location.menu`); o formulário de nova/editar nota é um dialog
+   compartilhado com o overlay.
+5. **Overlay global** — um dialog em tela cheia com o mesmo corpo do painel
+   (mesmos filtros, cartões e agrupamento, sem segunda implementação), mas
+   listando todas as notas agrupadas por projeto (fixadas primeiro dentro de
+   cada projeto). Abre pelo pill na linha de título da timeline
+   (`session.header`, sem contador — a contagem morreu com o pill antigo) e do
+   header do próprio overlay abre a tela de configurações de injeção. O overlay
+   escolhe o próprio servidor (persistido no store `overlay-server`, sobrevive
+   a janelas e reinícios), com fallback para o servidor atual da janela.
 6. **Injeta o próprio contexto da camada** — no início da sessão (e de novo se
    o diretório mudar) o plugin publica um bloco `<notes-context>` com as notas
    fixadas (escopo máquina, global e o projeto correspondente; corpo limitado)
@@ -153,7 +157,13 @@ do submodule).
 
 ```bash
 npm install
-npm run typecheck        # tools
-npm run typecheck:gui    # painel
-npm run gui:build        # dist/gui-experimental.cjs
+bun run typecheck        # tsc --noEmit (root *.ts + src/server/**)
+bun run typecheck:gui    # tsc -p src/gui/tsconfig.json --noEmit (src/gui/**)
+bun run gui:build        # esbuild → gui/dist/init.js (bundle CJS único)
+bun test test
 ```
+
+A GUI é TypeScript em `src/gui/*.ts`, bundleada pelo **esbuild** em
+`gui/dist/init.js` (gitignored) — o único compilador do GUI; não há `tsc` emit
+nem vite. O painel lê e escreve via RPC `opencode.notes` (o bundle não abre o
+banco).

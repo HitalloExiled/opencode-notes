@@ -1,11 +1,12 @@
 /**
- * Notes GUI — shared data layer for the RPC transport.
+ * Notes — row-to-contract mapping layer for the RPC transport.
  *
- * The desktop main process serves these handlers over IPC (`main.ts`), and the
- * server plugin serves the same ones over RPC (`../rpc.ts`) so any window can
- * read/write the notes.db of whichever server it is routed to (the desktop main
- * only holds the host DB). All database work stays in `../store.ts`, shared
- * with the `notes.*` tools; this module only maps rows to the contract shapes.
+ * The server plugin serves these handlers over RPC (`./rpc.ts`) so any window
+ * can read/write the notes.db of whichever server it is routed to (the GUI
+ * never opens the DB itself). All database work — including the write side
+ * effects (revision snapshots, pinned-change notices) — stays in `./store.ts`,
+ * shared with the `notes.*` tools (which read it directly); this module only
+ * maps rows to the contract shapes.
  */
 
 import { execFileSync } from "node:child_process"
@@ -48,7 +49,7 @@ import {
   type InjectionSettings,
   type NoteRow,
   type RevisionRow,
-} from "../store.js"
+} from "./store.js"
 
 /* ------------------------------------------------------------------ */
 /* Row mapping (DB snake_case -> contract camelCase)                    */
