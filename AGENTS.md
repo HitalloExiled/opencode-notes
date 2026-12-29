@@ -15,7 +15,7 @@ data model. This file is about *working in the repo*.
   bundle (`gui/dist/init.js`) built by **esbuild** from `src/gui/*.ts`. The
   window registers a side panel, a palette command (`mod+shift+n`), a
   fullscreen overlay dialog, the add/edit form dialog, the injection-settings
-  dialog and two slots (the location-menu entry, the header pill); it talks to
+  dialog and two slots (the location-menu entry, the sidebar section entry); it talks to
   the server plugin's `opencode.notes` RPC and never opens the DB.
 - **Skill** — `skills/notes/SKILL.md` (optional; teaches agents when/how to
   record notes).
@@ -98,8 +98,10 @@ These are standing constraints, not suggestions:
   first path only, so it never repeats.
 - **The location-menu entry is a slot, not a counter pill.** The entry
   (`session.location.menu` slot) shows no counter — the count machinery died
-  with the old titlebar pill. The header pill (`session.header` slot) opens
-  the overlay and also carries no counter.
+  with the old titlebar pill. The sidebar section entry (`sidebar.section` slot)
+  opens the overlay and also carries no counter. (`sidebar.header` renders a
+  single entry on the host — measured on desktop 2.6.7 — so plugin entries live
+  in the section group.)
 - **Tool descriptions fit the Code Mode catalog budget.** The catalog truncates
   a description around 119 characters, so keep it ≤110 with the load-bearing
   sentence first; parameter descriptions stay ≤6 words.
