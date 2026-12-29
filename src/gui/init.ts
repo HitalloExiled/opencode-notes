@@ -16,7 +16,7 @@
  * wrapper). The view/input types are ambient (types.d.ts).
  */
 import { defineWindow } from "@opencode/plugin";
-import { button, icon, row, text } from "@opencode/ui";
+import { icon, row, text } from "@opencode/ui";
 
 import { createRpc } from "./rpc";
 import { createNotesBody } from "./body";
@@ -286,25 +286,33 @@ module.exports = defineWindow((ctx) => {
       ),
   });
 
-  // The header pill: a small button in the timeline's title row that opens
-  // the global overlay. No counter (the count machinery died with it).
+  // Sidebar entry: a row in the sidebar's section group (sidebar.section —
+  // above the built-in items) that opens the global overlay. It replaces the
+  // header pill (the title row stays clean). sidebar.header was tried first
+  // but the host renders a single entry there (measured on the desktop
+  // 2.6.7), so the entries live in the section group.
   ctx.AddSlot({
-    id: "header-pill",
-    at: "session.header",
+    id: "notes-sidebar-entry",
+    at: "sidebar.section",
     order: -5,
-    render: (view, props) => {
-      if (props.active !== true) return null;
-      return button({
-        key: "notes-header-pill",
-        text: T("menu.notes"),
-        size: "small",
-        variant: "ghost-muted",
-        onPress: view.Handler(() => {
-          Dialog.Open("overlay");
-          void overlayBody.load();
-        }),
-      });
-    },
+    render: (view) =>
+      row(
+        MENU_ROW,
+        {
+          key: "notes-sidebar-entry",
+          focusable: true,
+          label: T("menu.notes"),
+          help: T("sidebar.help"),
+          onPress: view.Handler(() => {
+            Dialog.Open("overlay");
+            void overlayBody.load();
+          }),
+        },
+        [
+          icon("file-document", { size: 14, color: "text-weak" }),
+          text(T("menu.notes"), { size: 13, color: "text-base" }),
+        ],
+      ),
   });
 
   /* ---------- load triggers ---------- */
